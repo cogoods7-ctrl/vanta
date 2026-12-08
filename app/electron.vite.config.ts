@@ -21,6 +21,8 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { '@shared': resolve('src/shared'), '@': resolve('src/renderer/src'), '@mediapipe-wasm': mediapipeWasm, '@ort-dist': ortDist } },
     plugins: [react()],
-    worker: { format: 'es' }
+    worker: { format: 'es' },
+    // Same isolation headers as the packaged app (vanta-app://) so AI runs multi-threaded in dev too.
+    server: { headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' } }
   }
 })

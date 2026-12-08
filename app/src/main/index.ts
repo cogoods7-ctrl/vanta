@@ -9,12 +9,12 @@ import { buildRenderPlan } from '@shared/render'
 import { executeRenderPlan, grabFrames, pickVideoEncoder, detectSilence, pcm16k } from './ffmpeg'
 import { JobManager } from './jobs'
 import { handleMediaProtocol, importMedia, prepareAsset, mediaSchemePrivileges, cacheRoot } from './media'
-import { handleModelProtocol, modelSchemePrivileges } from './models'
-import { registerAiIpc } from './ai'
+import { APP_SCHEME, appSchemePrivileges, handleAppProtocol } from './appProtocol'
+import { handleModelProtocol, hfDownloaded, modelSchemePrivileges } from './models'
 import { setupAutoUpdate } from './updater'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-protocol.registerSchemesAsPrivileged([mediaSchemePrivileges(), modelSchemePrivileges()])
+protocol.registerSchemesAsPrivileged([appSchemePrivileges(), mediaSchemePrivileges(), modelSchemePrivileges()])
 // Multi-threaded WebAssembly for the on-device AI models (Whisper, CLIP) needs SharedArrayBuffer.
 app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer')
 
@@ -64,7 +64,7 @@ function createWindow(): void {
     return { action: 'deny' }
   })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else void win.loadFile(path.join(here, '../renderer/index.html'))
+  else void win.loadURL(`${APP_SCHEME}://app/index.html`)
   win.on('closed', () => (win = null))
 }
 
@@ -178,11 +178,25 @@ function registerIpc(): void {
   ipcMain.handle('media:pcm', (_e, file: string, start: number, duration: number) => pcm16k(file, undefined, start, duration))
   ipcMain.handle('media:frames', (_e, asset: Asset, times: number[], width: number) => grabFrames(asset.proxyPath ?? asset.path, times, width))
 
-  registerAiIpc(jobs, () => win)
+  // Small per-asset JSON caches (scene embeddings) that are too big to keep in the project file.
+  const cacheFile = (assetId: string, name: string): string | null =>
+    /^[\w-]+$/.test(assetId) && /^[\w-]+$/.test(name) ? path.join(cacheRoot(), assetId, `${name}.json`) : null
+  ipcMain.handle('cache:get', async (_e, assetId: string, name: string) => {
+    const f = cacheFile(assetId, name)
+    return f ? JSON.parse(await fs.readFile(f, 'utf8').catch(() => 'null')) : null
+  })
+  ipcMain.handle('cache:set', async (_e, assetId: string, name: string, value: unknown) => {
+    const f = cacheFile(assetId, name)
+    if (!f) return
+    await fs.mkdir(path.dirname(f), { recursive: true })
+    await fs.writeFile(f, JSON.stringify(value))
+  })
+  ipcMain.handle('models:downloaded', (_e, repo: string, files: string[]) => hfDownloaded(repo, files))
 }
 
 app.whenReady().then(async () => {
   await fs.mkdir(cacheRoot(), { recursive: true })
+  handleAppProtocol(path.join(here, '../renderer'))
   handleMediaProtocol()
   handleModelProtocol()
   registerIpc()

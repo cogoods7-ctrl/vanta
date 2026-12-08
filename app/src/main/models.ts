@@ -78,7 +78,7 @@ export function handleModelProtocol(): void {
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '')
     if (url.host !== 'hf' || rel.includes('..')) return new Response('Bad request', { status: 400 })
     const cached = path.join(modelsDir(), 'hf', rel)
-    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Length, Content-Range' }
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Expose-Headers': 'Content-Length, Content-Range' }
     const range = /bytes=(\d+)-(\d*)/.exec(req.headers.get('range') ?? '')
     try {
       const s = await fs.stat(cached)

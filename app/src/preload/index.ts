@@ -24,15 +24,12 @@ const api: VantaApi = {
   pickExportPath: (name) => ipcRenderer.invoke('export:pick', name),
   exportProject: (project, opts) => ipcRenderer.invoke('export:start', project, opts),
   reveal: (p) => ipcRenderer.send('reveal', p),
-  aiModels: () => ipcRenderer.invoke('ai:models'),
+  cacheGet: (assetId, name) => ipcRenderer.invoke('cache:get', assetId, name),
+  cacheSet: (assetId, name, value) => ipcRenderer.invoke('cache:set', assetId, name, value),
+  modelDownloaded: (repo, files) => ipcRenderer.invoke('models:downloaded', repo, files),
   pcm: (path, start, duration) => ipcRenderer.invoke('media:pcm', path, start, duration),
   detectSilence: (asset, opts) => ipcRenderer.invoke('ai:silence', asset, opts),
   grabFrames: (asset, times, width) => ipcRenderer.invoke('media:frames', asset, times, width),
-  chat: (req) => ipcRenderer.invoke('ai:chat', req),
-  findHighlights: (text, seconds) => ipcRenderer.invoke('ai:highlights', text, seconds),
-  cleanCaptions: (lines) => ipcRenderer.invoke('ai:clean', lines),
-  indexScenes: (asset) => ipcRenderer.invoke('ai:scenes:index', asset),
-  searchScenes: (query, assets) => ipcRenderer.invoke('ai:scenes:search', query, assets)
 }
 
 contextBridge.exposeInMainWorld('vanta', api)

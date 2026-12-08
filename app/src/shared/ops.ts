@@ -1,5 +1,5 @@
 // Edit operations: the vocabulary the local AI uses to edit the timeline (and quick actions reuse).
-// Ops are plain JSON so a small language model can produce them reliably under a JSON-schema grammar.
+// Ops are plain JSON: the command parser and the local language model both produce them.
 import { ASPECT_PRESETS, type AspectKey, type CaptionPreset, type Project, clipEnd, newTextClip, projectDuration } from './model'
 import { keepRanges, removeRanges, splitAt } from './timeline'
 
@@ -15,6 +15,7 @@ export type EditOp =
   | { op: 'captions'; enabled: boolean; preset?: CaptionPreset }
   | { op: 'color'; brightness?: number; contrast?: number; saturation?: number }
   | { op: 'reframe'; enabled: boolean }
+  | { op: 'zoom'; scale: number }
   // Async actions the editor runs itself (they need media analysis):
   | { op: 'remove_silences' }
   | { op: 'remove_fillers' }
@@ -39,6 +40,7 @@ export function describeOp(o: EditOp): string {
     case 'captions': return o.enabled ? `Captions on${o.preset ? ` (${o.preset})` : ''}` : 'Captions off'
     case 'color': return 'Adjust colour'
     case 'reframe': return o.enabled ? 'Auto-reframe on' : 'Auto-reframe off'
+    case 'zoom': return o.scale > 1 ? `Zoom ${Math.round(o.scale * 100)}%` : 'Reset zoom'
     case 'remove_silences': return 'Remove silences'
     case 'remove_fillers': return 'Remove filler words'
     case 'transcribe': return 'Transcribe'
@@ -143,6 +145,11 @@ export function applyOp(p: Project, o: Exclude<EditOp, AsyncAction>): Project {
       }
     case 'reframe':
       return { ...p, clips: p.clips.map((c) => (c.kind === 'media' ? { ...c, reframe: o.enabled } : c)) }
+    case 'zoom': {
+      const scale = clamp(o.scale, 1, 3)
+      const main = new Set(p.tracks.filter((t) => t.kind === 'video').map((t) => t.id))
+      return { ...p, clips: p.clips.map((c) => (c.kind === 'media' && main.has(c.trackId) ? { ...c, transform: { ...c.transform, scale } } : c)) }
+    }
   }
 }
 
@@ -166,33 +173,46 @@ function rippleTracks(next: Project, before: Project): Project {
   return { ...next, clips }
 }
 
-/** JSON schema for a list of ops, used to constrain the local LLM's output. */
-export const OPS_JSON_SCHEMA = {
-  type: 'object',
-  properties: {
-    reply: { type: 'string' },
-    ops: {
-      type: 'array',
-      items: {
-        oneOf: [
-          { type: 'object', properties: { op: { const: 'cut' }, start: { type: 'number' }, end: { type: 'number' } }, required: ['op', 'start', 'end'] },
-          { type: 'object', properties: { op: { const: 'keep_only' }, ranges: { type: 'array', items: { type: 'object', properties: { start: { type: 'number' }, end: { type: 'number' } }, required: ['start', 'end'] } } }, required: ['op', 'ranges'] },
-          { type: 'object', properties: { op: { const: 'split' }, time: { type: 'number' } }, required: ['op', 'time'] },
-          { type: 'object', properties: { op: { const: 'add_text' }, text: { type: 'string' }, start: { type: 'number' }, end: { type: 'number' }, position: { enum: ['top', 'center', 'bottom'] } }, required: ['op', 'text', 'start', 'end', 'position'] },
-          { type: 'object', properties: { op: { const: 'set_speed' }, start: { type: 'number' }, end: { type: 'number' }, speed: { type: 'number' } }, required: ['op', 'start', 'end', 'speed'] },
-          { type: 'object', properties: { op: { const: 'set_volume' }, target: { enum: ['all', 'main', 'music'] }, volume: { type: 'number' } }, required: ['op', 'target', 'volume'] },
-          { type: 'object', properties: { op: { const: 'fade' }, where: { enum: ['in', 'out', 'both'] }, seconds: { type: 'number' } }, required: ['op', 'where', 'seconds'] },
-          { type: 'object', properties: { op: { const: 'set_aspect' }, aspect: { enum: ['9:16', '4:5', '1:1', '16:9'] } }, required: ['op', 'aspect'] },
-          { type: 'object', properties: { op: { const: 'captions' }, enabled: { type: 'boolean' }, preset: { enum: ['bold-pop', 'clean', 'karaoke', 'minimal'] } }, required: ['op', 'enabled'] },
-          { type: 'object', properties: { op: { const: 'color' }, brightness: { type: 'number' }, contrast: { type: 'number' }, saturation: { type: 'number' } }, required: ['op'] },
-          { type: 'object', properties: { op: { const: 'reframe' }, enabled: { type: 'boolean' } }, required: ['op', 'enabled'] },
-          { type: 'object', properties: { op: { const: 'remove_silences' } }, required: ['op'] },
-          { type: 'object', properties: { op: { const: 'remove_fillers' } }, required: ['op'] },
-          { type: 'object', properties: { op: { const: 'transcribe' } }, required: ['op'] },
-          { type: 'object', properties: { op: { const: 'find_highlights' }, seconds: { type: 'number' } }, required: ['op', 'seconds'] }
-        ]
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const oneOf = <T extends string>(v: unknown, list: readonly T[]): v is T => typeof v === 'string' && (list as readonly string[]).includes(v)
+
+/** Keep only well-formed ops (language-model output is untrusted). */
+export function validateOps(raw: unknown): EditOp[] {
+  if (!Array.isArray(raw)) return []
+  const out: EditOp[] = []
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue
+    const o = r as Record<string, unknown>
+    switch (o.op) {
+      case 'cut': if (num(o.start) && num(o.end)) out.push({ op: 'cut', start: o.start, end: o.end }); break
+      case 'keep_only': {
+        const ranges = Array.isArray(o.ranges) ? o.ranges.filter((x): x is { start: number; end: number } => !!x && num(x.start) && num(x.end) && x.end > x.start) : []
+        if (ranges.length) out.push({ op: 'keep_only', ranges: ranges.map(({ start, end }) => ({ start, end })) })
+        break
       }
+      case 'split': if (num(o.time)) out.push({ op: 'split', time: o.time }); break
+      case 'add_text':
+        if (typeof o.text === 'string' && o.text.trim() && num(o.start))
+          out.push({ op: 'add_text', text: o.text.trim().slice(0, 120), start: o.start, end: num(o.end) ? o.end : o.start + 3, position: oneOf(o.position, ['top', 'center', 'bottom'] as const) ? o.position : 'center' })
+        break
+      case 'set_speed': if (num(o.speed) && num(o.start) && num(o.end)) out.push({ op: 'set_speed', start: o.start, end: o.end, speed: o.speed }); break
+      case 'set_volume': if (num(o.volume)) out.push({ op: 'set_volume', target: oneOf(o.target, ['all', 'main', 'music'] as const) ? o.target : 'all', volume: o.volume }); break
+      case 'fade': out.push({ op: 'fade', where: oneOf(o.where, ['in', 'out', 'both'] as const) ? o.where : 'both', seconds: num(o.seconds) ? o.seconds : 1 }); break
+      case 'set_aspect': if (oneOf(o.aspect, ['9:16', '4:5', '1:1', '16:9'] as const)) out.push({ op: 'set_aspect', aspect: o.aspect }); break
+      case 'captions': out.push({ op: 'captions', enabled: o.enabled !== false, ...(oneOf(o.preset, ['bold-pop', 'clean', 'karaoke', 'minimal'] as const) ? { preset: o.preset } : {}) }); break
+      case 'color': {
+        const c: Extract<EditOp, { op: 'color' }> = { op: 'color' }
+        if (num(o.brightness)) c.brightness = o.brightness
+        if (num(o.contrast)) c.contrast = o.contrast
+        if (num(o.saturation)) c.saturation = o.saturation
+        if (Object.keys(c).length > 1) out.push(c)
+        break
+      }
+      case 'reframe': out.push({ op: 'reframe', enabled: o.enabled !== false }); break
+      case 'zoom': if (num(o.scale)) out.push({ op: 'zoom', scale: o.scale }); break
+      case 'remove_silences': case 'remove_fillers': case 'transcribe': out.push({ op: o.op }); break
+      case 'find_highlights': out.push({ op: 'find_highlights', seconds: num(o.seconds) ? Math.max(5, Math.min(180, o.seconds)) : 30 }); break
     }
-  },
-  required: ['reply', 'ops']
-} as const
+  }
+  return out
+}

@@ -11,18 +11,20 @@ import {
   env,
   pipeline,
   type AutomaticSpeechRecognitionPipeline,
+  type TextGenerationPipeline,
   type PreTrainedModel,
   type PreTrainedTokenizer,
   type Processor
 } from '@huggingface/transformers'
 import ortMjs from '@ort-dist/ort-wasm-simd-threaded.asyncify.mjs?url'
 import ortWasm from '@ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url'
-import { CLIP_MODEL, WHISPER_MODEL } from './models'
+import { CLIP_MODEL, LLM_MODEL, WHISPER_MODEL } from './models'
 
 export type WorkerRequest =
   | { id: number; type: 'transcribe'; audio: Float32Array; language?: string }
   | { id: number; type: 'embed-images'; images: Blob[] }
   | { id: number; type: 'embed-text'; texts: string[] }
+  | { id: number; type: 'generate'; messages: { role: 'system' | 'user' | 'assistant'; content: string }[]; maxTokens: number }
   | { id: number; type: 'unload' }
 
 export type WorkerResponse =
@@ -63,6 +65,32 @@ function getAsr(): Promise<AutomaticSpeechRecognitionPipeline> {
   return asr
 }
 
+let llm: Promise<TextGenerationPipeline> | null = null
+async function getLlm(): Promise<TextGenerationPipeline> {
+  if (!llm) {
+    // Only one big model in memory at a time on an 8 GB machine.
+    await unloadSpeechAndVision()
+    llm = pipeline('text-generation', LLM_MODEL.repo, { dtype: LLM_MODEL.dtype, device: 'wasm', progress_callback: progress }) as Promise<TextGenerationPipeline>
+  }
+  return llm
+}
+
+async function unloadSpeechAndVision(): Promise<void> {
+  const a = asr
+  const c = clip
+  asr = null
+  clip = null
+  await (await a)?.dispose?.()
+  const cc = await c
+  await Promise.all([cc?.vision.dispose(), cc?.text.dispose()])
+}
+
+async function unloadLlm(): Promise<void> {
+  const l = llm
+  llm = null
+  await (await l)?.dispose?.()
+}
+
 interface Clip {
   processor: Processor
   vision: PreTrainedModel
@@ -97,6 +125,7 @@ function normalise(data: Float32Array, dim: number): number[][] {
 async function handle(req: WorkerRequest): Promise<unknown> {
   switch (req.type) {
     case 'transcribe': {
+      await unloadLlm()
       const t = await getAsr()
       const out = await t(req.audio, {
         return_timestamps: 'word',
@@ -112,6 +141,7 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       }))
     }
     case 'embed-images': {
+      await unloadLlm()
       const m = await getClip()
       const images = await Promise.all(req.images.map((b) => RawImage.fromBlob(b)))
       const inputs = await m.processor(images)
@@ -119,20 +149,23 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       return normalise(image_embeds.data as Float32Array, image_embeds.dims[1])
     }
     case 'embed-text': {
+      await unloadLlm()
       const m = await getClip()
       const inputs = m.tokenizer(req.texts, { padding: true, truncation: true })
       const { text_embeds } = await m.text(inputs)
       return normalise(text_embeds.data as Float32Array, text_embeds.dims[1])
     }
+    case 'generate': {
+      const g = await getLlm()
+      const out = (await g(req.messages, { max_new_tokens: req.maxTokens, do_sample: false, return_full_text: false })) as unknown as {
+        generated_text: string | { role: string; content: string }[]
+      }[]
+      const gt = out[0]?.generated_text
+      return typeof gt === 'string' ? gt : (gt?.at(-1)?.content ?? '')
+    }
     case 'unload': {
       // Free model memory — important with 8 GB of RAM.
-      const a = asr
-      const c = clip
-      asr = null
-      clip = null
-      await (await a)?.dispose?.()
-      const cc = await c
-      await Promise.all([cc?.vision.dispose(), cc?.text.dispose()])
+      await Promise.all([unloadSpeechAndVision(), unloadLlm()])
       return true
     }
   }

@@ -1,6 +1,5 @@
 // The API the preload script exposes to the renderer as `window.vanta`.
 import type { Asset, Project } from './model'
-import type { EditOp } from './ops'
 
 export interface JobInfo {
   id: string
@@ -17,49 +16,6 @@ export type ExportQuality = 'high' | 'standard' | 'small'
 export interface ExportOptions {
   output: string
   quality: ExportQuality
-}
-
-export interface ModelInfo {
-  id: string
-  label: string
-  sizeMB: number
-  downloaded: boolean
-}
-
-export interface AiModels {
-  whisper: ModelInfo
-  llm: ModelInfo
-  clip: ModelInfo
-}
-
-export interface ChatTurn {
-  role: 'user' | 'assistant'
-  text: string
-}
-
-export interface ChatRequest {
-  message: string
-  history: ChatTurn[]
-  /** Compact text description of the project for the model. */
-  context: string
-}
-
-export interface ChatResponse {
-  reply: string
-  ops: EditOp[]
-}
-
-export interface Highlight {
-  start: number
-  end: number
-  title: string
-  score: number
-}
-
-export interface SceneHit {
-  assetId: string
-  t: number
-  score: number
 }
 
 export interface SilenceOptions {
@@ -89,16 +45,14 @@ export interface VantaApi {
   reveal(path: string): void
 
   // ---- local AI ----
-  aiModels(): Promise<AiModels>
+  cacheGet<T>(assetId: string, name: string): Promise<T | null>
+  cacheSet(assetId: string, name: string, value: unknown): Promise<void>
+  /** Whether every listed file of a Hugging Face repo is already in the local model cache. */
+  modelDownloaded(repo: string, files: string[]): Promise<boolean>
   detectSilence(asset: Asset, opts: SilenceOptions): Promise<[number, number][]>
   grabFrames(asset: Asset, times: number[], width: number): Promise<Uint8Array[]>
   /** 16 kHz mono PCM for a window of an asset's audio. */
   pcm(path: string, start: number, duration: number): Promise<Float32Array>
-  chat(req: ChatRequest): Promise<ChatResponse>
-  findHighlights(transcriptText: string, targetSeconds: number): Promise<Highlight[]>
-  cleanCaptions(lines: string[]): Promise<string[]>
-  indexScenes(asset: Asset): Promise<Asset['scenes']>
-  searchScenes(query: string, assets: Asset[]): Promise<SceneHit[]>
 }
 
 declare global {

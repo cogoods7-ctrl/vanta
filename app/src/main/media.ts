@@ -46,11 +46,11 @@ export function handleMediaProtocol(): void {
       const stream = Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream
       return new Response(stream, {
         status: 206,
-        headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': type, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Accept-Ranges': 'bytes' }
+        headers: { 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Type': type, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Accept-Ranges': 'bytes' }
       })
     }
     const stream = Readable.toWeb(createReadStream(file)) as ReadableStream
-    return new Response(stream, { headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': type, 'Content-Length': String(stat.size), 'Accept-Ranges': 'bytes' } })
+    return new Response(stream, { headers: { 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Type': type, 'Content-Length': String(stat.size), 'Accept-Ranges': 'bytes' } })
   })
 }
 

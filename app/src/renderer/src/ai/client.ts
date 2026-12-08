@@ -19,8 +19,17 @@ function getWorker(): Worker {
       else {
         pending.delete(m.id)
         if (m.type === 'result') p.resolve(m.result)
-        else p.reject(new Error(m.error))
-        scheduleIdleUnload()
+        else {
+          p.reject(new Error(/alloc|out of memory|memory access/i.test(m.error) ? 'Not enough memory for this model — close other apps and try again.' : m.error))
+          // A WebAssembly out-of-memory leaves the runtime unusable: start fresh next time.
+          if (/alloc|memory|abort/i.test(m.error)) {
+            worker?.terminate()
+            worker = null
+            for (const q of pending.values()) q.reject(new Error('AI engine restarted — please try again.'))
+            pending.clear()
+          }
+        }
+        if (worker) scheduleIdleUnload()
       }
     }
     worker.onerror = (e) => {
