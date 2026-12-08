@@ -24,8 +24,8 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -42,7 +42,11 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           if [ "${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish }}" = "true" ]; then
-            npx electron-builder --mac --x64 --publish always
+            # Create the release first: electron-builder uploads files in parallel and each upload
+            # would otherwise race to create it.
+            V="v$(node -p "require('./package.json').version")"
+            gh release view "$V" >/dev/null 2>&1 || gh release create "$V" --target "$GITHUB_SHA" --title "Vanta ${V#v}" --notes "Download Vanta-mac-x64.dmg, drag Vanta into Applications, then right-click it and choose Open the first time."
+            npx electron-builder --mac --x64 --publish always -c.publish.releaseType=release
           else
             npx electron-builder --mac --x64 --publish never
           fi
