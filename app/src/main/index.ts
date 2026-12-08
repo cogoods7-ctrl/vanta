@@ -2,18 +2,21 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BrowserWindow, Menu, app, dialog, ipcMain, shell, type MenuItemConstructorOptions } from 'electron'
+import { BrowserWindow, Menu, app, dialog, ipcMain, protocol, shell, type MenuItemConstructorOptions } from 'electron'
 import type { Asset, Project } from '@shared/model'
 import type { ExportOptions } from '@shared/ipc'
 import { buildRenderPlan } from '@shared/render'
-import { executeRenderPlan, grabFrames, pickVideoEncoder, detectSilence } from './ffmpeg'
+import { executeRenderPlan, grabFrames, pickVideoEncoder, detectSilence, pcm16k } from './ffmpeg'
 import { JobManager } from './jobs'
-import { handleMediaProtocol, importMedia, prepareAsset, registerMediaScheme, cacheRoot } from './media'
+import { handleMediaProtocol, importMedia, prepareAsset, mediaSchemePrivileges, cacheRoot } from './media'
+import { handleModelProtocol, modelSchemePrivileges } from './models'
 import { registerAiIpc } from './ai'
 import { setupAutoUpdate } from './updater'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-registerMediaScheme()
+protocol.registerSchemesAsPrivileged([mediaSchemePrivileges(), modelSchemePrivileges()])
+// Multi-threaded WebAssembly for the on-device AI models (Whisper, CLIP) needs SharedArrayBuffer.
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer')
 
 let win: BrowserWindow | null = null
 const jobs = new JobManager()
@@ -171,6 +174,8 @@ function registerIpc(): void {
     )
     return promise
   })
+  // Audio window for speech recognition: 16 kHz mono float32, [start, start+duration) in source time.
+  ipcMain.handle('media:pcm', (_e, file: string, start: number, duration: number) => pcm16k(file, undefined, start, duration))
   ipcMain.handle('media:frames', (_e, asset: Asset, times: number[], width: number) => grabFrames(asset.proxyPath ?? asset.path, times, width))
 
   registerAiIpc(jobs, () => win)
@@ -179,6 +184,7 @@ function registerIpc(): void {
 app.whenReady().then(async () => {
   await fs.mkdir(cacheRoot(), { recursive: true })
   handleMediaProtocol()
+  handleModelProtocol()
   registerIpc()
   buildMenu()
   createWindow()

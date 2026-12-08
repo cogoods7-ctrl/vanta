@@ -5,6 +5,11 @@ import { projectDuration } from '@shared/model'
 import { useStore } from '../store'
 import { formatTime } from '../actions'
 import { Icon } from './Icon'
+import { cancelLocalJob } from '../localJobs'
+
+const cancelJob = (id: string): void => {
+  if (!cancelLocalJob(id)) window.vanta.cancelJob(id)
+}
 
 export function TopBar() {
   const name = useStore((s) => s.project.name)
@@ -62,7 +67,7 @@ function JobTray() {
               <div className="job-bar"><div style={{ width: `${Math.round(j.progress * 100)}%` }} /></div>
               <div className="job-meta">
                 <span className="mono small">{j.status === 'failed' ? 'failed' : j.status === 'running' ? `${Math.round(j.progress * 100)}%` : j.status}</span>
-                {(j.status === 'running' || j.status === 'queued') && <button className="link" onClick={() => window.vanta.cancelJob(j.id)}>Cancel</button>}
+                {(j.status === 'running' || j.status === 'queued') && <button className="link" onClick={() => cancelJob(j.id)}>Cancel</button>}
               </div>
               {j.error && <div className="job-error small">{j.error.slice(0, 200)}</div>}
             </div>

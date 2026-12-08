@@ -1,5 +1,5 @@
 // The API the preload script exposes to the renderer as `window.vanta`.
-import type { Asset, Project, Transcript } from './model'
+import type { Asset, Project } from './model'
 import type { EditOp } from './ops'
 
 export interface JobInfo {
@@ -90,9 +90,10 @@ export interface VantaApi {
 
   // ---- local AI ----
   aiModels(): Promise<AiModels>
-  transcribe(asset: Asset, language?: string): Promise<Transcript>
   detectSilence(asset: Asset, opts: SilenceOptions): Promise<[number, number][]>
   grabFrames(asset: Asset, times: number[], width: number): Promise<Uint8Array[]>
+  /** 16 kHz mono PCM for a window of an asset's audio. */
+  pcm(path: string, start: number, duration: number): Promise<Float32Array>
   chat(req: ChatRequest): Promise<ChatResponse>
   findHighlights(transcriptText: string, targetSeconds: number): Promise<Highlight[]>
   cleanCaptions(lines: string[]): Promise<string[]>

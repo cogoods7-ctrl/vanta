@@ -185,8 +185,9 @@ export function waveform(file: string, perSecond = 50, signal?: AbortSignal): Pr
 }
 
 /** 16 kHz mono float32 PCM for speech recognition. */
-export async function pcm16k(file: string, signal?: AbortSignal): Promise<Float32Array> {
-  const { stdout } = await run(ffmpegPath, ['-hide_banner', '-nostdin', '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', 'pipe:1'], { binary: true, signal })
+export async function pcm16k(file: string, signal?: AbortSignal, start = 0, duration?: number): Promise<Float32Array> {
+  const range = duration ? ['-ss', start.toFixed(3), '-t', duration.toFixed(3)] : []
+  const { stdout } = await run(ffmpegPath, ['-hide_banner', '-nostdin', ...range, '-i', file, '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', 'pipe:1'], { binary: true, signal })
   return new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4))
 }
 
