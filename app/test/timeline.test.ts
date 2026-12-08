@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createProject, newMediaClip, newTextClip, projectDuration, type Asset } from '@shared/model'
-import { invertRanges, keepRanges, markFillers, mergeRanges, removeRanges, splitAt, timelineWords } from '@shared/timeline'
+import { invertRanges, keepRanges, markFillers, mergeRanges, removeRanges, silenceRanges, splitAt, timelineWords } from '@shared/timeline'
 import { captionFrames } from '@shared/captions'
 
 const asset: Asset = {
@@ -64,5 +64,22 @@ describe('timeline ops', () => {
     const frames = captionFrames(timelineWords(p), { ...p.captions, enabled: true })
     expect(frames[0].words.map((w) => w.text)).toEqual(['HELLO', 'WORLD.'])
     expect(frames.some((f) => f.words.some((w) => w.text === 'SECOND'))).toBe(true)
+  })
+})
+
+describe('silence removal', () => {
+  it('maps source silences through trims and speed, with padding', () => {
+    const p = proj()
+    p.clips[0] = { ...p.clips[0], start: 1, in: 2, out: 10, speed: 2 } // source 2..10 → timeline 1..5
+    const sil = new Map<string, [number, number][]>([['a1', [[0, 3], [4, 6], [6.1, 6.3], [9, 12]]]])
+    const r = silenceRanges(p, sil, { minDuration: 0.4, padding: 0.1 })
+    // [0,3]→clipped to [2,3] at clip start: no left pad → [1, 1.5-0.1]
+    // [4,6]→[2,3] padded → [2.1, 2.9]; [6.1,6.3] too short; [9,12]→[9,10] at clip end → [4.5+0.1, 5]
+    expect(r.map(([a, b]) => [+a.toFixed(3), +b.toFixed(3)])).toEqual([[1, 1.4], [2.1, 2.9], [4.6, 5]])
+  })
+  it('ignores muted clips', () => {
+    const p = proj()
+    p.clips[0] = { ...p.clips[0], muted: true }
+    expect(silenceRanges(p, new Map([['a1', [[1, 3]]]]), { minDuration: 0.3, padding: 0 })).toEqual([])
   })
 })

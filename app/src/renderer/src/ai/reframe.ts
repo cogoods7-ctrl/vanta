@@ -101,7 +101,7 @@ export async function autoReframe(asset: Asset): Promise<void> {
     const found = track.samples.length > 0
     useStore.getState().notify(found ? 'Auto-reframe ready' : 'No faces found — the frame will stay centred')
   } catch (e) {
-    useStore.getState().notify(`Face tracking failed: ${(e as Error).message}`, 'error')
+    useStore.getState().notify(`Face tracking failed (${(e as Error).message}) — keeping the crop centred`, 'error')
     throw e
   }
 }

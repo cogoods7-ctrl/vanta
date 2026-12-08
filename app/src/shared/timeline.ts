@@ -207,3 +207,31 @@ export function markFillers(words: Word[]): Word[] {
     return { ...w, filler }
   })
 }
+
+export interface SilenceCut {
+  minDuration: number
+  padding: number
+}
+
+/**
+ * Map per-asset source-time silences to padded timeline ranges for every audible media clip.
+ * `silences` is keyed by asset id; ranges are in timeline seconds and merged.
+ */
+export function silenceRanges(p: Project, silences: Map<string, [number, number][]>, o: SilenceCut): Range[] {
+  const skip = new Set(p.tracks.filter((t) => t.muted || t.kind === 'audio').map((t) => t.id))
+  const out: Range[] = []
+  for (const c of p.clips) {
+    const list = c.assetId ? silences.get(c.assetId) : undefined
+    if (!list || c.kind !== 'media' || c.muted || skip.has(c.trackId)) continue
+    for (const [s0, s1] of list) {
+      const a = Math.max(s0, c.in)
+      const b = Math.min(s1, c.out)
+      if (b - a < o.minDuration) continue
+      // Keep a little air next to speech, but cut flush at the clip's own edges.
+      const t0 = sourceToTimeline(c, a) + (a > c.in + EPS ? o.padding : 0)
+      const t1 = sourceToTimeline(c, b) - (b < c.out - EPS ? o.padding : 0)
+      if (t1 - t0 > 0.05) out.push([t0, t1])
+    }
+  }
+  return mergeRanges(out)
+}
