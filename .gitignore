@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+release/
+.next/
+*.log
+.DS_Store
+.vercel
+app/resources/models/
+*.tsbuildinfo

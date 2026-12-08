@@ -1,0 +1,41 @@
+appId: app.vanta.editor
+productName: Vanta
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+asarUnpack:
+  - "**/node_modules/ffmpeg-static/**"
+  - "**/node_modules/ffprobe-static/**"
+  - "**/node_modules/node-llama-cpp/**"
+  - "**/node_modules/@node-llama-cpp/**"
+  - "**/node_modules/onnxruntime-node/**"
+  - "resources/**"
+extraResources:
+  - from: resources
+    to: resources
+    filter: ["fonts/**", "icon.png"]
+mac:
+  category: public.app-category.video
+  target:
+    - target: dmg
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+  minimumSystemVersion: "12.0"
+  identity: null
+  hardenedRuntime: false
+  icon: build/icon.png
+dmg:
+  title: Vanta
+win:
+  target: nsis
+linux:
+  target: AppImage
+publish:
+  provider: github
+  owner: cogoods7-ctrl
+  repo: vanta
+  releaseType: release
