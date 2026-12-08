@@ -46,6 +46,21 @@ jobs:
           else
             npx electron-builder --mac --x64 --publish never
           fi
+      - name: Check the app runs on macOS 12 Intel Macs
+        working-directory: app
+        run: |
+          APP=$(find release -maxdepth 2 -name 'Vanta.app' | head -1)
+          MIN=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")
+          echo "LSMinimumSystemVersion=$MIN"; [ "$MIN" = "12.0" ]
+          fail=0
+          while IFS= read -r f; do
+            archs=$(lipo -archs "$f" 2>/dev/null || true)
+            minos=$(vtool -show-build "$f" 2>/dev/null | awk '/minos|version/ {print $2; exit}')
+            echo "$(basename "$f"): archs=$archs minos=$minos"
+            case " $archs " in *" x86_64 "*) ;; *) echo "::error::$f is not an Intel binary"; fail=1;; esac
+            if [ -n "$minos" ] && [ "$(printf '%s\n12.0\n' "$minos" | sort -V | tail -1)" != "12.0" ]; then echo "::error::$f needs macOS $minos"; fail=1; fi
+          done < <(find "$APP" -type f \( -perm -111 -o -name '*.dylib' -o -name '*.node' \) -exec sh -c 'file -b "$1" | grep -q Mach-O' _ {} \; -print)
+          exit $fail
       - uses: actions/upload-artifact@v4
         with:
           name: vanta-mac-x64
