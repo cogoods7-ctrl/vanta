@@ -491,3 +491,27 @@ p kbd { min-width: 0; }
 .tr-art .tr-b { animation-delay: -0.8s; }
 .tile:hover .tr-b { animation-delay: 0s; }
 .welcome { background: rgba(12, 14, 19, .92); border: 1px solid var(--line-2); border-radius: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.6); backdrop-filter: blur(8px); }
+
+/* ---------- v0.3 AI ---------- */
+.highlight.off { opacity: .45; }
+.ai-card .btn.wide, .btn.wide { width: 100%; justify-content: center; margin-top: 8px; }
+.ai-card .check { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 12px; }
+.cover-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0 6px; }
+.cover { position: relative; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: var(--panel-2); cursor: pointer; aspect-ratio: 16 / 10; }
+.cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover span { position: absolute; left: 4px; bottom: 3px; font-size: 10px; color: #fff; text-shadow: 0 1px 2px #000; }
+.cover.on { border-color: var(--accent); }
+.copy-out { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.copy-row .panel-label { padding: 0; margin: 0 0 2px; }
+.copy-row .row { align-items: flex-start; gap: 6px; }
+.copy-row .grow { user-select: text; line-height: 1.4; }
+.panel-head .seg button { padding: 4px 8px; }
+
+/* ---------- shortcut editor ---------- */
+.shortcuts-modal .modal-head { gap: 10px; }
+.shortcuts-modal .modal-head h3 { flex: 1; }
+.kbd-btn { background: none; border: 0; padding: 0; cursor: pointer; display: inline-flex; gap: 4px; min-width: 76px; }
+.kbd-btn:hover kbd { border-color: var(--accent); }
+.shortcut-row.capturing kbd { border-color: var(--accent); color: var(--accent); }
+.shortcut-row .link { margin-left: auto; }
+.warn-line { color: #fbbf24; margin: 0 0 10px; }

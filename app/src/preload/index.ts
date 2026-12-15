@@ -46,6 +46,10 @@ const api: VantaApi = {
   pcm: (path, start, duration) => ipcRenderer.invoke('media:pcm', path, start, duration),
   detectSilence: (asset, opts) => ipcRenderer.invoke('ai:silence', asset, opts),
   grabFrames: (asset, times, width) => ipcRenderer.invoke('media:frames', asset, times, width),
+  rawFrames: (asset, start, duration, fps, width, height) => ipcRenderer.invoke('media:raw', asset, start, duration, fps, width, height),
+  matteBegin: (assetId, width, height, fps) => ipcRenderer.invoke('matte:begin', assetId, width, height, fps),
+  matteWrite: (id, frames) => ipcRenderer.invoke('matte:write', id, frames),
+  matteEnd: (id, cancel) => ipcRenderer.invoke('matte:end', id, !!cancel),
 }
 
 contextBridge.exposeInMainWorld('vanta', api)

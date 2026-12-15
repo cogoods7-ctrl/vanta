@@ -3,12 +3,13 @@ import { useShallow } from 'zustand/react/shallow'
 import {
   ASPECT_PRESETS, type AspectKey, type AudioFx, BLEND_MODES, type BlendMode, type Clip, type ColorGrade, type CurvePoint, DEFAULT_AUDIO_FX,
   DEFAULT_PROJECT_AUDIO, type Easing, HSL_RANGES, type HslRange, type Mask, TEXT_ANIMS, type TextAnimType, type TextStyle, TRANSITIONS,
-  type TransitionType, defaultGrade, findAsset, ANIM_PROPS
+  type TransitionType, defaultGrade, findAsset, ANIM_PROPS, type Asset, type BackgroundFx, DEFAULT_BACKGROUND
 } from '@shared/model'
 import { BUILTIN_LOOKS, HSL_HUES, type Look, isNeutralGrade } from '@shared/grade'
 import { hasKeys, prevClip, transitionIn } from '@shared/anim'
 import { type InspectorTab, useStore, selectedClips } from '../store'
 import { autoReframe } from '../ai/reframe'
+import { ensureMatte } from '../ai/matte'
 import {
   SPEED_RAMPS, applyLook, deleteLook, deleteStyle, deriveClip, detachAudio, freezeFrame, matchColor, savedLooks, savedStyles, saveLook,
   saveStyle, setTransition, speedRamp, transitionAllCuts, unlink, clearKeys
@@ -417,6 +418,50 @@ function ColorTab({ clip, upd }: { clip: Clip; upd: Upd }) {
 
 // ---------- Effects ----------
 
+const BG_MODES: { id: BackgroundFx['mode'] | 'none'; label: string }[] = [
+  { id: 'none', label: 'Off' },
+  { id: 'blur', label: 'Blur' },
+  { id: 'dim', label: 'Dim' },
+  { id: 'color', label: 'Colour' },
+  { id: 'remove', label: 'Remove' }
+]
+
+/** Person segmentation: blur, dim, replace or remove what's behind them. */
+function BackgroundSection({ clip, asset, upd }: { clip: Clip; asset: Asset; upd: Upd }) {
+  const [busy, setBusy] = useState(false)
+  const bg = clip.background
+  const setMode = async (mode: BackgroundFx['mode'] | 'none'): Promise<void> => {
+    if (mode === 'none') return upd({ background: undefined }, 'bg-off')
+    const amount = mode === 'blur' ? 24 : mode === 'dim' ? 0.6 : (bg?.amount ?? DEFAULT_BACKGROUND.amount)
+    upd((c) => ({ background: { ...DEFAULT_BACKGROUND, ...c.background, mode, amount: c.background?.mode === mode ? c.background.amount : amount } }), 'bg-mode')
+    if (!asset.matte) {
+      setBusy(true)
+      try {
+        await ensureMatte(asset)
+      } catch (e) {
+        if ((e as Error).message !== 'Cancelled') S().notify(`Couldn’t find the person: ${(e as Error).message}`, 'error')
+        upd({ background: undefined }, 'bg-off')
+      } finally {
+        setBusy(false)
+      }
+    }
+  }
+  return (
+    <Section title="Background" right={busy ? <span className="spinner" /> : undefined}>
+      <Seg value={bg?.mode ?? 'none'} options={BG_MODES} onChange={(v) => void setMode(v)} />
+      {bg?.mode === 'blur' && <Slider label="Blur" value={bg.amount} min={4} max={80} step={1} format={(v) => v.toFixed(0)} reset={24} onChange={(v) => upd((c) => ({ background: { ...c.background!, amount: v } }), 'bg-amt')} />}
+      {bg?.mode === 'dim' && <Slider label="Darken" value={bg.amount} min={0.1} max={1} format={pct} reset={0.6} onChange={(v) => upd((c) => ({ background: { ...c.background!, amount: v } }), 'bg-amt')} />}
+      {bg?.mode === 'color' && (
+        <div className="row colors">
+          <label>Colour <input type="color" value={bg.color} onChange={(e) => upd((c) => ({ background: { ...c.background!, color: e.target.value } }), 'bg-c')} /></label>
+        </div>
+      )}
+      {bg?.mode === 'remove' && <p className="small dim">Tracks below show through — put a picture or video under this clip.</p>}
+      {!bg && <p className="small dim">Finds the person in each frame on your Mac (once per video, about real time).</p>}
+    </Section>
+  )
+}
+
 const DEFAULT_MASK: Mask = { shape: 'ellipse', x: 0.5, y: 0.5, w: 0.6, h: 0.6, radius: 0.05, feather: 0.05, invert: false }
 
 function EffectsTab({ clip, upd }: { clip: Clip; upd: Upd }) {
@@ -430,6 +475,7 @@ function EffectsTab({ clip, upd }: { clip: Clip; upd: Upd }) {
   const ch = clip.chroma
   return (
     <>
+      {isVideo && asset && <BackgroundSection clip={clip} asset={asset} upd={upd} />}
       <Section title="Blur">
         <Slider label="Blur" value={clip.blur ?? 0} min={0} max={40} step={0.5} format={(v) => v.toFixed(1)} reset={0} onChange={(v) => upd({ blur: v || undefined }, 'blur')} />
       </Section>

@@ -21,7 +21,7 @@ import ortWasm from '@ort-dist/ort-wasm-simd-threaded.asyncify.wasm?url'
 import { CLIP_MODEL, LLM_MODEL, WHISPER_MODEL } from './models'
 
 export type WorkerRequest =
-  | { id: number; type: 'transcribe'; audio: Float32Array; language?: string }
+  | { id: number; type: 'transcribe'; audio: Float32Array; language?: string; translate?: boolean }
   | { id: number; type: 'embed-images'; images: Blob[] }
   | { id: number; type: 'embed-text'; texts: string[] }
   | { id: number; type: 'generate'; messages: { role: 'system' | 'user' | 'assistant'; content: string }[]; maxTokens: number }
@@ -131,7 +131,7 @@ async function handle(req: WorkerRequest): Promise<unknown> {
         return_timestamps: 'word',
         chunk_length_s: 30,
         stride_length_s: 5,
-        ...(req.language ? { language: req.language, task: 'transcribe' } : {})
+        ...(req.translate ? { task: 'translate', ...(req.language ? { language: req.language } : {}) } : req.language ? { language: req.language, task: 'transcribe' } : {})
       })
       const r = Array.isArray(out) ? out[0] : out
       return (r.chunks ?? []).map((c: { text: string; timestamp: [number, number | null] }) => ({

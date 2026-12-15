@@ -8,7 +8,7 @@ import type { Asset, FaceTrack } from '@shared/model'
 import { useStore } from '../store'
 
 let detector: Promise<FaceDetector> | null = null
-function getDetector(): Promise<FaceDetector> {
+export function getDetector(): Promise<FaceDetector> {
   detector ??= FaceDetector.createFromOptions(
     { wasmLoaderPath, wasmBinaryPath },
     { baseOptions: { modelAssetPath: modelUrl, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.5 }

@@ -89,6 +89,12 @@ export interface VantaApi {
   modelDownloaded(repo: string, files: string[]): Promise<boolean>
   detectSilence(asset: Asset, opts: SilenceOptions): Promise<[number, number][]>
   grabFrames(asset: Asset, times: number[], width: number): Promise<Uint8Array[]>
+  /** Raw RGBA frames of a source range at `fps`, scaled to width x height. */
+  rawFrames(asset: Asset, start: number, duration: number, fps: number, width: number, height: number): Promise<Uint8Array>
+  /** Stream grey person masks into an encoded matte video; returns its path at the end. */
+  matteBegin(assetId: string, width: number, height: number, fps: number): Promise<string>
+  matteWrite(id: string, frames: Uint8Array): Promise<void>
+  matteEnd(id: string, cancel?: boolean): Promise<string | null>
   /** 16 kHz mono PCM for a window of an asset's audio. */
   pcm(path: string, start: number, duration: number): Promise<Float32Array>
 }

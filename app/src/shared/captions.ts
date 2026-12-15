@@ -1,6 +1,7 @@
 // Caption layout shared by the live preview (canvas) and the export (ASS subtitles via libass),
 // so what you see while editing is what gets burned into the video.
 import type { CaptionSettings, Project } from './model'
+import { emphasisIndices } from './emphasis'
 import { type TimelineWord, timelineWords } from './timeline'
 
 export interface CaptionWord {
@@ -22,6 +23,9 @@ export interface CaptionFrame {
 /** Group words into on-screen phrases, then one frame per spoken word (for highlight styles). */
 export function captionFrames(words: TimelineWord[], s: CaptionSettings): CaptionFrame[] {
   const visible = s.hideFillers ? words.filter((w) => !w.filler) : words
+  const emph = s.emphasis ? emphasisIndices(visible) : new Set<number>()
+  const colorOf = new Map<TimelineWord, string>()
+  visible.forEach((w, i) => emph.has(i) && colorOf.set(w, s.emphasisColor ?? '#4ade80'))
   const groups: TimelineWord[][] = []
   let cur: TimelineWord[] = []
   for (const w of visible) {
@@ -42,7 +46,7 @@ export function captionFrames(words: TimelineWord[], s: CaptionSettings): Captio
     const fmt = (t: string): string => (s.uppercase ? t.toUpperCase() : t).replace(/^[,]+|[,]+$/g, '')
     const highlight = s.preset === 'bold-pop' || s.preset === 'karaoke'
     if (!highlight) {
-      frames.push({ start: g[0].tStart, end: groupEnd, words: g.map((w) => ({ text: fmt(w.text), active: false, spoken: false })) })
+      frames.push({ start: g[0].tStart, end: groupEnd, words: g.map((w) => ({ text: fmt(w.text), active: false, spoken: false, color: colorOf.get(w) })) })
       return
     }
     g.forEach((w, wi) => {
@@ -52,7 +56,7 @@ export function captionFrames(words: TimelineWord[], s: CaptionSettings): Captio
       frames.push({
         start,
         end,
-        words: g.map((x, xi) => ({ text: fmt(x.text), active: xi === wi, spoken: xi <= wi }))
+        words: g.map((x, xi) => ({ text: fmt(x.text), active: xi === wi, spoken: xi <= wi, color: colorOf.get(x) }))
       })
     })
   })
@@ -61,7 +65,7 @@ export function captionFrames(words: TimelineWord[], s: CaptionSettings): Captio
 
 export function projectCaptionFrames(p: Project): CaptionFrame[] {
   if (!p.captions.enabled) return []
-  return captionFrames(timelineWords(p), p.captions)
+  return captionFrames(timelineWords(p, p.captions.useTranslation ? 'translation' : 'transcript'), p.captions)
 }
 
 // ---------- ASS (Advanced SubStation Alpha) generation ----------
@@ -103,6 +107,7 @@ function captionEvent(f: CaptionFrame, p: Project): string {
     if (s.preset === 'bold-pop' && w.active)
       return `{\\1c${assColor(s.highlight)}\\fscx112\\fscy112}${escapeAss(w.text)}{\\1c${assColor(s.color)}\\fscx100\\fscy100}`
     if (s.preset === 'karaoke' && w.spoken) return `{\\1c${assColor(s.highlight)}}${escapeAss(w.text)}{\\1c${assColor(s.color)}}`
+    if (w.color) return `{\\1c${assColor(w.color)}}${escapeAss(w.text)}{\\1c${assColor(s.color)}}`
     return escapeAss(w.text)
   })
   const style = s.preset === 'clean' ? 'CapBox' : s.preset === 'minimal' ? 'CapMin' : 'Cap'
@@ -142,7 +147,7 @@ export function buildAss(p: Project): string {
 
 /** Caption phrases (one cue per on-screen group), independent of the burned-in style. */
 export function subtitleCues(p: Project, range?: [number, number]): { start: number; end: number; text: string }[] {
-  const frames = captionFrames(timelineWords(p), { ...p.captions, preset: 'clean', uppercase: false })
+  const frames = captionFrames(timelineWords(p, p.captions.useTranslation ? 'translation' : 'transcript'), { ...p.captions, preset: 'clean', uppercase: false, emphasis: false })
   const [a, b] = range ?? [0, Infinity]
   return frames
     .filter((f) => f.end > a && f.start < b)

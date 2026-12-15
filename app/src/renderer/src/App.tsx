@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { type LeftTab, type Tool, useStore } from './store'
+import { type LeftTab, useStore } from './store'
+import { type CommandId, commandFor } from './keymap'
 import { deleteSelection, duplicateSelection, importDialog, importPaths, newProject, openProject, saveProject, splitAtPlayhead } from './actions'
 import { addMarker, addTextClip, copy, group, jumpCut, jumpMarker, keyTransform, paste, pasteAttributes, trimToPlayhead, ungroup } from './editing'
 import { Timeline } from './components/Timeline'
@@ -25,7 +26,6 @@ const TABS: { id: LeftTab; label: string; icon: string }[] = [
   { id: 'ai', label: 'AI', icon: 'sparkle' }
 ]
 
-const TOOL_KEYS: Record<string, Tool> = { v: 'select', b: 'ripple', n: 'roll', y: 'slip', u: 'slide', c: 'razor' }
 const AUTOSAVE_MS = 10_000
 
 function isTyping(e: KeyboardEvent): boolean {
@@ -91,66 +91,77 @@ export function App() {
     const onKey = (e: KeyboardEvent): void => {
       if (isTyping(e)) return
       const s = st()
-      if (s.contextMenu) return
-      const mod = e.metaKey || e.ctrlKey
-      const key = e.key.toLowerCase()
+      if (s.contextMenu || s.capturingKeys) return
+      const id = commandFor(e)
+      if (!id) return
       const fps = s.project.settings.fps
       const seek = (t: number): void => {
         s.setPlaying(false)
         s.setPlayhead(t)
         previewEngine?.seek(st().playhead)
       }
-      if (e.code === 'Space') {
-        e.preventDefault()
-        shuttle.rate = 1
-        s.setPlaying(!s.playing)
-      } else if (mod) {
-        if (key === 'd') duplicateSelection()
-        else if (key === 'a') s.select(s.project.clips.map((c) => c.id))
-        else if (key === 'c') copy()
-        else if (key === 'x') copy(true)
-        else if (key === 'v' && e.altKey) pasteAttributes('all')
-        else if (key === 'v') paste()
-        else if (key === 'g' && e.shiftKey && !e.altKey) ungroup()
-        else if (key === 'g' && !e.shiftKey) group()
-        else if (key === 'y') s.set({ historyOpen: !s.historyOpen })
-        else if (key === '/') s.set({ shortcutsOpen: !s.shortcutsOpen })
-        else return
-        e.preventDefault()
-      } else if (e.altKey && key === 'k') {
-        e.preventDefault()
-        keyTransform()
-      } else if (key === 'j' || key === 'k' || key === 'l') shuttleKey(key)
-      else if (key === 's') splitAtPlayhead()
-      else if (key === 'q') trimToPlayhead('start')
-      else if (key === 'w') trimToPlayhead('end')
-      else if (key === 'm' && e.shiftKey) jumpMarker(1)
-      else if (key === 'm') addMarker()
-      else if (key === 't') addTextClip('Your text')
-      else if (key === 'z' && e.shiftKey) {
+      const zoomFit = (): void => {
         const el = document.querySelector('.timeline-scroll') as HTMLElement | null
         if (el) s.setZoom((el.clientWidth - 40) / Math.max(5, projectDuration(s.project)))
-      } else if (TOOL_KEYS[key] && !e.shiftKey) s.set({ tool: TOOL_KEYS[key] })
-      else if ((e.key === 'Backspace' || e.key === 'Delete') && s.selection.length) {
-        e.preventDefault()
-        deleteSelection(e.shiftKey ? !s.rippleDelete : s.rippleDelete)
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault()
-        const d = (e.shiftKey ? 1 : 1 / fps) * (e.key === 'ArrowLeft' ? -1 : 1)
-        seek(s.playhead + d)
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault()
-        s.setPlaying(false)
-        jumpCut(e.key === 'ArrowUp' ? -1 : 1)
-      } else if (e.key === 'Home') seek(0)
-      else if (e.key === 'End') seek(projectDuration(s.project))
-      else if (e.key === '=' || e.key === '+') s.setZoom(s.zoom * 1.25)
-      else if (e.key === '-') s.setZoom(s.zoom / 1.25)
-      else if (e.key === 'Escape') {
-        if (s.eyedropper) s.set({ eyedropper: null })
-        else if (s.tool !== 'select') s.set({ tool: 'select' })
-        else s.select([])
-      } else if (e.key === '?') s.set({ shortcutsOpen: true })
+      }
+      const run: Record<CommandId, () => void> = {
+        playPause: () => {
+          shuttle.rate = 1
+          s.setPlaying(!s.playing)
+        },
+        shuttleBack: () => shuttleKey('j'),
+        shuttleStop: () => shuttleKey('k'),
+        shuttleFwd: () => shuttleKey('l'),
+        frameBack: () => seek(s.playhead - 1 / fps),
+        frameFwd: () => seek(s.playhead + 1 / fps),
+        secondBack: () => seek(s.playhead - 1),
+        secondFwd: () => seek(s.playhead + 1),
+        prevCut: () => {
+          s.setPlaying(false)
+          jumpCut(-1)
+        },
+        nextCut: () => {
+          s.setPlaying(false)
+          jumpCut(1)
+        },
+        start: () => seek(0),
+        end: () => seek(projectDuration(s.project)),
+        split: splitAtPlayhead,
+        trimStart: () => trimToPlayhead('start'),
+        trimEnd: () => trimToPlayhead('end'),
+        delete: () => s.selection.length && deleteSelection(s.rippleDelete),
+        deleteOther: () => s.selection.length && deleteSelection(!s.rippleDelete),
+        copy: () => copy(),
+        cut: () => copy(true),
+        paste: () => paste(),
+        pasteAttributes: () => pasteAttributes('all'),
+        duplicate: duplicateSelection,
+        selectAll: () => s.select(s.project.clips.map((c) => c.id)),
+        group,
+        ungroup,
+        marker: addMarker,
+        nextMarker: () => jumpMarker(1),
+        keyTransform,
+        addText: () => void addTextClip('Your text'),
+        toolSelect: () => s.set({ tool: 'select' }),
+        toolRipple: () => s.set({ tool: 'ripple' }),
+        toolRoll: () => s.set({ tool: 'roll' }),
+        toolSlip: () => s.set({ tool: 'slip' }),
+        toolSlide: () => s.set({ tool: 'slide' }),
+        toolRazor: () => s.set({ tool: 'razor' }),
+        zoomIn: () => s.setZoom(s.zoom * 1.25),
+        zoomOut: () => s.setZoom(s.zoom / 1.25),
+        zoomFit,
+        history: () => s.set({ historyOpen: !s.historyOpen }),
+        shortcuts: () => s.set({ shortcutsOpen: !s.shortcutsOpen }),
+        escape: () => {
+          if (s.eyedropper) s.set({ eyedropper: null })
+          else if (s.tool !== 'select') s.set({ tool: 'select' })
+          else s.select([])
+        }
+      }
+      e.preventDefault()
+      run[id]()
     }
 
     // Files dragged in from Finder.

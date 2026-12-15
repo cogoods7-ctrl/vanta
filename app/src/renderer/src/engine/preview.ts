@@ -27,6 +27,9 @@ interface Slot {
   el: MediaEl
   lastUsed: number
   audio?: AudioChain
+  /** Person matte video, played in step with `el` (background effects). */
+  matte?: HTMLVideoElement
+  mattePath?: string
 }
 
 const PRELOAD_AHEAD = 1.5
@@ -65,6 +68,9 @@ export class PreviewEngine {
   private dirty = true
   private lastSeekAt = new Map<string, number>()
   private scratch = document.createElement('canvas')
+  private bgCanvas = document.createElement('canvas')
+  private fgCanvas = document.createElement('canvas')
+  private matteCanvas = document.createElement('canvas')
   private duck = 1
   onTime: (t: number) => void = () => undefined
   onEnded: () => void = () => undefined
@@ -274,12 +280,102 @@ export class PreviewEngine {
         if (Math.abs(el.currentTime - target) > 1 / 60 && !(el as HTMLVideoElement).seeking) el.currentTime = target
       }
     }
+    for (const id of wanted) this.syncMatte(this.slots.get(id))
     for (const [id, s] of this.slots) if (!wanted.has(id) && now - s.lastUsed > 2000) this.drop(id)
     // Hard cap on decoders.
     if (this.slots.size > MAX_SLOTS) {
       const lru = [...this.slots.values()].filter((s) => !wanted.has(s.clipId)).sort((a, b) => a.lastUsed - b.lastUsed)
       for (const s of lru.slice(0, this.slots.size - MAX_SLOTS)) this.drop(s.clipId)
     }
+  }
+
+  /** Keep a clip's matte video on the same frame as its picture. */
+  private syncMatte(slot: Slot | undefined): void {
+    if (!slot || !(slot.el instanceof HTMLVideoElement)) return
+    const c = this.project.clips.find((x) => x.id === slot.clipId)
+    const a = findAsset(this.project, slot.assetId)
+    const path = c?.background && a?.matte ? a.matte.path : undefined
+    if (slot.mattePath !== path) {
+      if (slot.matte) {
+        slot.matte.removeAttribute('src')
+        slot.matte.load()
+      }
+      slot.matte = undefined
+      slot.mattePath = path
+      if (path) {
+        const m = document.createElement('video')
+        m.muted = true
+        m.preload = 'auto'
+        m.crossOrigin = 'anonymous'
+        m.src = window.vanta.mediaUrl(path)
+        m.addEventListener('seeked', () => (this.dirty = true))
+        m.addEventListener('loadeddata', () => (this.dirty = true))
+        slot.matte = m
+      }
+    }
+    const m = slot.matte
+    const el = slot.el
+    if (!m || m.readyState < 1) return
+    m.playbackRate = el.playbackRate
+    if (!el.paused) {
+      if (m.paused) void m.play().catch(() => undefined)
+      if (Math.abs(m.currentTime - el.currentTime) > 0.15) m.currentTime = el.currentTime
+    } else {
+      if (!m.paused) m.pause()
+      if (Math.abs(m.currentTime - el.currentTime) > 1 / 30 && !m.seeking) m.currentTime = el.currentTime
+    }
+  }
+
+  /** Person over a blurred / coloured / dimmed / transparent background, using the matte video. */
+  private applyBackground(c: Clip, slot: Slot, img: CanvasImageSource, w: number, h: number, rectW: number): CanvasImageSource | null {
+    const bg = c.background
+    const m = slot.matte
+    if (!bg || !m || m.readyState < 2 || !m.videoWidth) {
+      if (bg && m) this.dirty = true
+      return null
+    }
+    // Matte luminance → alpha, at the matte's own small size.
+    const mc = this.matteCanvas
+    if (mc.width !== m.videoWidth || mc.height !== m.videoHeight) {
+      mc.width = m.videoWidth
+      mc.height = m.videoHeight
+    }
+    const mctx = mc.getContext('2d', { willReadFrequently: true })!
+    mctx.drawImage(m, 0, 0)
+    const d = mctx.getImageData(0, 0, mc.width, mc.height)
+    const px = d.data
+    for (let i = 0; i < px.length; i += 4) {
+      px[i + 3] = px[i]
+      px[i] = px[i + 1] = px[i + 2] = 255
+    }
+    mctx.putImageData(d, 0, 0)
+    const fg = this.fgCanvas
+    fg.width = w
+    fg.height = h
+    const f = fg.getContext('2d')!
+    f.drawImage(img, 0, 0, w, h)
+    f.globalCompositeOperation = 'destination-in'
+    f.drawImage(mc, 0, 0, w, h)
+    f.globalCompositeOperation = 'source-over'
+    if (bg.mode === 'remove') return fg
+    const out = this.bgCanvas
+    out.width = w
+    out.height = h
+    const o = out.getContext('2d')!
+    if (bg.mode === 'color') {
+      o.fillStyle = bg.color
+      o.fillRect(0, 0, w, h)
+    } else {
+      // Blur is in project pixels (at 1080 width); convert to this picture's pixels.
+      const shownPx = w / Math.max(1, rectW)
+      o.filter = bg.mode === 'blur' ? `blur(${Math.max(1, (bg.amount * this.project.settings.width) / 1080) * shownPx}px)` : `brightness(${1 - bg.amount * 0.8}) saturate(${1 - bg.amount * 0.6})`
+      // Overdraw the edges so the blur doesn't fade to transparent at the frame border.
+      const pad = bg.mode === 'blur' ? bg.amount * shownPx * 2 : 0
+      o.drawImage(img, -pad, -pad, w + pad * 2, h + pad * 2)
+      o.filter = 'none'
+    }
+    o.drawImage(fg, 0, 0)
+    return out
   }
 
   private create(c: Clip, a: Asset, src: string): Slot {
@@ -324,6 +420,11 @@ export class PreviewEngine {
   }
 
   private release(s: Slot): void {
+    if (s.matte) {
+      s.matte.pause()
+      s.matte.removeAttribute('src')
+      s.matte.load()
+    }
     if (s.audio) {
       try {
         s.audio.source.disconnect()
@@ -443,6 +544,10 @@ export class PreviewEngine {
       const ms = Math.min(1, 512 / Math.max(w, h))
       sc.drawImage(maskAlpha(c.mask, w * ms, h * ms), 0, 0, w, h)
       img = s
+    }
+    if (c.background) {
+      const out = this.applyBackground(c, slot, img, w, h, st.rect.w)
+      if (out) img = out
     }
     this.drawPicture(img, w, h, st, k, c.blend)
   }

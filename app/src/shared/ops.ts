@@ -21,8 +21,13 @@ export type EditOp =
   | { op: 'remove_fillers' }
   | { op: 'transcribe' }
   | { op: 'find_highlights'; seconds: number }
+  | { op: 'punch_ins' }
+  | { op: 'auto_emoji' }
+  | { op: 'beat_sync' }
+  | { op: 'translate' }
 
-export type AsyncAction = Extract<EditOp, { op: 'remove_silences' | 'remove_fillers' | 'transcribe' | 'find_highlights' }>
+const ASYNC = ['remove_silences', 'remove_fillers', 'transcribe', 'find_highlights', 'punch_ins', 'auto_emoji', 'beat_sync', 'translate'] as const
+export type AsyncAction = Extract<EditOp, { op: (typeof ASYNC)[number] }>
 
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v))
 
@@ -45,11 +50,14 @@ export function describeOp(o: EditOp): string {
     case 'remove_fillers': return 'Remove filler words'
     case 'transcribe': return 'Transcribe'
     case 'find_highlights': return `Find best ${o.seconds}s`
+    case 'punch_ins': return 'Punch-in zooms'
+    case 'auto_emoji': return 'Emoji pops'
+    case 'beat_sync': return 'Snap cuts to the beat'
+    case 'translate': return 'English captions'
   }
 }
 
-export const isAsync = (o: EditOp): o is AsyncAction =>
-  o.op === 'remove_silences' || o.op === 'remove_fillers' || o.op === 'transcribe' || o.op === 'find_highlights'
+export const isAsync = (o: EditOp): o is AsyncAction => (ASYNC as readonly string[]).includes(o.op)
 
 /** Apply synchronous ops; async ones are returned for the editor to run in order. */
 export function applyOps(p: Project, ops: EditOp[]): { project: Project; pending: AsyncAction[] } {
@@ -210,7 +218,7 @@ export function validateOps(raw: unknown): EditOp[] {
       }
       case 'reframe': out.push({ op: 'reframe', enabled: o.enabled !== false }); break
       case 'zoom': if (num(o.scale)) out.push({ op: 'zoom', scale: o.scale }); break
-      case 'remove_silences': case 'remove_fillers': case 'transcribe': out.push({ op: o.op }); break
+      case 'remove_silences': case 'remove_fillers': case 'transcribe': case 'punch_ins': case 'auto_emoji': case 'beat_sync': case 'translate': out.push({ op: o.op }); break
       case 'find_highlights': out.push({ op: 'find_highlights', seconds: num(o.seconds) ? Math.max(5, Math.min(180, o.seconds)) : 30 }); break
     }
   }

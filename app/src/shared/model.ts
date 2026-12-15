@@ -63,8 +63,12 @@ export interface Asset {
   waveform?: number[]
   peaksPerSecond?: number
   transcript?: Transcript
+  /** English translation of the speech (Whisper translate), for captions. */
+  translation?: Transcript
   faceTrack?: FaceTrack
   scenes?: SceneFrame[]
+  /** Person matte (white = person) as a grey video covering the whole asset. */
+  matte?: { path: string; fps: number; width: number; height: number }
   /** Beat times in source seconds (music). */
   beats?: number[]
   bpm?: number
@@ -246,6 +250,15 @@ export interface AudioFx {
 
 export const DEFAULT_AUDIO_FX: AudioFx = { denoise: false, enhance: false, eqLow: 0, eqMid: 0, eqHigh: 0, compressor: false }
 
+export interface BackgroundFx {
+  mode: 'blur' | 'remove' | 'color' | 'dim'
+  /** Blur radius in px at 1080 width (blur) or darkness 0..1 (dim). */
+  amount: number
+  color: string
+}
+
+export const DEFAULT_BACKGROUND: BackgroundFx = { mode: 'blur', amount: 24, color: '#00b140' }
+
 export interface ShapeSpec {
   type: 'rect' | 'ellipse' | 'line'
   /** Size in project pixels at 1080 width. */
@@ -313,6 +326,8 @@ export interface Clip {
   groupId?: string
   /** Video and its detached audio. */
   linkId?: string
+  /** Replace or soften what's behind the person (needs the asset's matte). */
+  background?: BackgroundFx
   /** Pin an overlay to a tracked subject (asset face track of the clip below). */
   follow?: { clipId: string; dx: number; dy: number }
 }
@@ -342,6 +357,11 @@ export interface CaptionSettings {
   stroke: string
   uppercase: boolean
   hideFillers: boolean
+  /** Colour key words (numbers, strong words, key nouns). */
+  emphasis?: boolean
+  emphasisColor?: string
+  /** Caption the English translation instead of the original speech. */
+  useTranslation?: boolean
 }
 
 export interface ProjectSettings {
@@ -405,7 +425,10 @@ export const DEFAULT_CAPTIONS: CaptionSettings = {
   highlight: '#ffd400',
   stroke: '#000000',
   uppercase: true,
-  hideFillers: true
+  hideFillers: true,
+  emphasis: false,
+  emphasisColor: '#4ade80',
+  useTranslation: false
 }
 
 export const clipDuration = (c: Pick<Clip, 'in' | 'out' | 'speed'>): number => (c.out - c.in) / c.speed

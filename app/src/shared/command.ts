@@ -109,6 +109,7 @@ function parseClause(raw: string, original: string, ctx: CommandContext): EditOp
     const r = findPhrase(ctx.words, said[1])
     if (r) return [{ op: 'cut', start: r.start, end: r.end }]
   }
+  if (has(t, /\b(punch[- ]?ins|punch[- ]?in zooms?|zoom (ins|cuts)|jump zooms?|zooms? on (key|important)|dynamic zooms?|auto[- ]?zooms?)\b/)) return [{ op: 'punch_ins' }]
   if (/\bzoom(ed)?\s*(in|closer)?\b|\bpunch in\b|\bcrop in\b/.test(t)) {
     if (/\bzoom(ed)?\s*out\b|\breset zoom\b/.test(t)) return [{ op: 'zoom', scale: 1 }]
     const pct = /(\d+)\s*%/.exec(t)
@@ -130,7 +131,10 @@ function parseClause(raw: string, original: string, ctx: CommandContext): EditOp
   if (has(t, /\b(tighten|jump ?cut)\b/) && !findSpan(t, ctx)) return [{ op: 'remove_silences' }]
   if (has(t, /\b(fillers?|filler words|ums?|uhs?|umms?|stutters?)\b/) && has(t, /\b(remove|cut|delete|trim|get rid|clean|drop|lose|skip)\b/))
     return [{ op: 'remove_fillers' }]
-  if (has(t, /\b(transcribe|transcript)\b/)) return [{ op: 'transcribe' }]
+  if (has(t, /\b(transcribe|transcript)\b/) && !has(t, /\btranslat/)) return [{ op: 'transcribe' }]
+  if (has(t, /\bemojis?\b/) && !has(t, /\b(remove|delete|no)\b/)) return [{ op: 'auto_emoji' }]
+  if (has(t, /\b(beat|beats|rhythm|tempo)\b/) && has(t, /\b(cut|cuts|sync|snap|match|edit|line up|on)\b/)) return [{ op: 'beat_sync' }]
+  if (has(t, /\btranslat\w*\b/) || (has(t, /\benglish\b/) && has(t, /\b(captions?|subtitles?|subs)\b/))) return [{ op: 'translate' }]
 
   // Looks
   if (has(t, /\b(moody|dramatic|film look|filmic|cinematic|movie look|dark look)\b/))

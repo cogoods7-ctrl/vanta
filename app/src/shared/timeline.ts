@@ -154,14 +154,15 @@ export interface TimelineWord extends Word {
 }
 
 /** Words that are audible on the timeline, mapped to timeline time, sorted. */
-export function timelineWords(p: Project): TimelineWord[] {
+export function timelineWords(p: Project, source: 'transcript' | 'translation' = 'transcript'): TimelineWord[] {
   const hidden = new Set(p.tracks.filter((t) => t.hidden || t.muted).map((t) => t.id))
   const out: TimelineWord[] = []
   for (const c of p.clips) {
     if (c.kind !== 'media' || c.muted || c.freeze || hidden.has(c.trackId)) continue
     const a = findAsset(p, c.assetId)
-    if (!a?.transcript) continue
-    a.transcript.words.forEach((w, index) => {
+    const tr = source === 'translation' ? (a?.translation ?? a?.transcript) : a?.transcript
+    if (!a || !tr) continue
+    tr.words.forEach((w, index) => {
       const mid = (w.start + w.end) / 2
       if (mid < c.in || mid > c.out) return
       out.push({

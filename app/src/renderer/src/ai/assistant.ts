@@ -10,7 +10,9 @@ import { useStore } from '../store'
 import { callWorker } from './client'
 import { LLM_MODEL } from './models'
 import { removeFillers, removeSilences } from './tools'
-import { transcribeProject } from './transcribe'
+import { transcribeProject, translateProject } from './transcribe'
+import { autoEmoji, punchIns, snapToBeats } from './autoedit'
+import { DEFAULT_PUNCH } from '@shared/autoedit'
 import { runLocalJob } from '../localJobs'
 
 const S = useStore.getState
@@ -63,6 +65,7 @@ set music volume to N% | fade in N seconds | fade out N seconds | zoom in 120%
 make it vertical/square/4:5/16:9 | add bold/clean/karaoke/minimal captions | captions off
 brighter | darker | warmer | more contrast | more saturated | black and white
 reframe on | remove pauses | remove filler words | find the best N seconds
+add punch-in zooms | add emoji | cut to the beat | translate to english
 For questions or anything else write: ANSWER: short reply`
 
 const EXAMPLES: { role: 'user' | 'assistant'; content: string }[] = [
@@ -173,10 +176,10 @@ function energyFn(p: Project): (t0: number, t1: number) => number {
   }
 }
 
-export async function highlights(seconds: number): Promise<Highlight[]> {
+export async function highlights(seconds: number, max = 5): Promise<Highlight[]> {
   if (!timelineWords(S().project).length) await transcribeProject()
   const p = S().project
-  return findHighlights(timelineWords(p), { seconds, energy: energyFn(p), max: 5 })
+  return findHighlights(timelineWords(p), { seconds, energy: energyFn(p), max })
 }
 
 /** Apply a list of ops: instant edits as one undo step, then analysis actions in order. */
@@ -191,6 +194,10 @@ export async function runOps(ops: EditOp[]): Promise<Highlight[] | undefined> {
     if (a.op === 'remove_silences') await removeSilences()
     else if (a.op === 'remove_fillers') await removeFillers()
     else if (a.op === 'find_highlights') found = await highlights(a.seconds)
+    else if (a.op === 'punch_ins') await punchIns(DEFAULT_PUNCH)
+    else if (a.op === 'auto_emoji') await autoEmoji()
+    else if (a.op === 'beat_sync') await snapToBeats()
+    else if (a.op === 'translate') await translateProject()
   }
   return found
 }

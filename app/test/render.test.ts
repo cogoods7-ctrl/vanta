@@ -158,4 +158,40 @@ describe('render', () => {
     expect(chunks[0][0]).toBe(0)
     expect(chunks[chunks.length - 1][1]).toBeCloseTo(80)
   })
+
+  it('replaces the background behind the person using the matte', async () => {
+    const a = await asset()
+    // Matte: "person" on the left half (white), background on the right (black).
+    const matte = path.join(dir, 'matte.mp4')
+    execFileSync(ffmpegPath, ['-y', '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=15:d=12', '-vf', 'drawbox=x=0:y=0:w=160:h=180:c=white:t=fill', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', matte])
+    a.matte = { path: matte, fps: 15, width: 320, height: 180 }
+    const p = createProject('bg', '16:9')
+    p.settings.width = 640; p.settings.height = 360
+    p.assets.push(a)
+    const c = newMediaClip(a, 'video-1', 0)
+    c.out = 2
+    c.background = { mode: 'color', amount: 0, color: '#00ff00' }
+    p.clips.push(c)
+    const out = path.join(dir, 'bg.mp4')
+    await executeRenderPlan(buildRenderPlan(p, ENC, opts(), { workDir: path.join(dir, 'work-bg'), fontsDir: fonts, output: out }))
+    const right = pixel(out, 1, 600, 180)
+    expect(right[1]).toBeGreaterThan(200)
+    expect(right[0]).toBeLessThan(60)
+    // Left half keeps the original picture (testsrc2 there is not pure green).
+    const left = pixel(out, 1, 40, 300)
+    expect(Math.abs(left[1] - 255) + left[0] + left[2]).toBeGreaterThan(80)
+
+    // Remove: whatever is below (here the red project background) shows through on the right.
+    c.background = { mode: 'remove', amount: 0, color: '#000000' }
+    p.settings.background = '#ff0000'
+    const out2 = path.join(dir, 'bg2.mp4')
+    await executeRenderPlan(buildRenderPlan(p, ENC, opts(), { workDir: path.join(dir, 'work-bg2'), fontsDir: fonts, output: out2 }))
+    const r2 = pixel(out2, 1, 600, 180)
+    expect(r2[0]).toBeGreaterThan(200)
+    expect(r2[1]).toBeLessThan(60)
+
+    // Blur renders too.
+    c.background = { mode: 'blur', amount: 30, color: '#000000' }
+    await executeRenderPlan(buildRenderPlan(p, ENC, opts(), { workDir: path.join(dir, 'work-bg3'), fontsDir: fonts, output: path.join(dir, 'bg3.mp4') }))
+  }, 120000)
 })

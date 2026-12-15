@@ -65,8 +65,9 @@ export function detectHesitations(words: Word[], asset: Asset): Word[] {
   return out
 }
 
-export async function transcribeAsset(asset: Asset, language?: string): Promise<Transcript> {
-  return runLocalJob('transcribe', `Transcribing · ${asset.name}`, async ({ signal, progress }) => {
+export async function transcribeAsset(asset: Asset, language?: string, translate = false): Promise<Transcript> {
+  const verb = translate ? 'Translating' : 'Transcribing'
+  return runLocalJob('transcribe', `${verb} · ${asset.name}`, async ({ signal, progress }) => {
     const words: Word[] = []
     let start = 0
     while (start < asset.duration - 0.2) {
@@ -77,7 +78,7 @@ export async function transcribeAsset(asset: Asset, language?: string): Promise<
       const audio = await window.vanta.pcm(asset.path, start, end - start)
       const offset = start
       const chunk = await callWorker<{ text: string; start: number; end: number }[]>(
-        { type: 'transcribe', audio, language },
+        { type: 'transcribe', audio, language, translate },
         (p) => progress(Math.min(0.99, p * 0.3), `Downloading speech model (${WHISPER_MODEL.sizeMB} MB, first time only)…`),
         [audio.buffer]
       )
@@ -91,8 +92,9 @@ export async function transcribeAsset(asset: Asset, language?: string): Promise<
         words.push({ start: s, end: Math.min(e, asset.duration), text: w.text })
       }
       start = end
-      progress(Math.min(0.99, start / asset.duration), `Transcribing… ${Math.round((start / asset.duration) * 100)}%`)
+      progress(Math.min(0.99, start / asset.duration), `${verb}… ${Math.round((start / asset.duration) * 100)}%`)
     }
+    if (translate) return { language: 'en', model: WHISPER_MODEL.repo, words: markFillers(words) }
     const withHesitations = detectHesitations(words, asset)
     return { language: language ?? 'auto', model: WHISPER_MODEL.repo, words: markFillers(withHesitations) }
   })
@@ -115,4 +117,17 @@ export async function transcribeProject(language?: string): Promise<void> {
     st().commit((p) => ({ ...p, assets: p.assets.map((x) => (x.id === a.id ? { ...x, transcript } : x)) }))
   }
   st().notify('Transcription complete')
+}
+
+/** English translation of every asset on the timeline (Whisper's translate task), for captions. */
+export async function translateProject(language?: string): Promise<void> {
+  const st = useStore.getState
+  const used = new Set(st().project.clips.map((c) => c.assetId))
+  const todo = st().project.assets.filter((a) => used.has(a.id) && a.hasAudio && a.kind !== 'image' && !a.translation)
+  for (const a of todo) {
+    const translation = await transcribeAsset(a, language, true)
+    st().commit((p) => ({ ...p, assets: p.assets.map((x) => (x.id === a.id ? { ...x, translation } : x)) }))
+  }
+  st().commit((p) => ({ ...p, captions: { ...p.captions, enabled: true, useTranslation: true } }), { label: 'English captions' })
+  st().notify(todo.length ? 'Captions now show the English translation' : 'Showing English captions')
 }

@@ -47,6 +47,8 @@ interface State {
   eyedropper: string | null
   contextMenu: { x: number; y: number; items: MenuItem[] } | null
   shortcutsOpen: boolean
+  /** The shortcut editor is recording a key: editor shortcuts are paused. */
+  capturingKeys: boolean
   historyOpen: boolean
   clipboard: Clip[]
   attrClipboard: Clip | null
@@ -67,7 +69,7 @@ interface State {
   setPlayhead: (t: number) => void
   setPlaying: (v: boolean) => void
   setZoom: (z: number) => void
-  set: (patch: Partial<Pick<State, 'snapping' | 'rippleDelete' | 'leftTab' | 'exportOpen' | 'inspectorTab' | 'tool' | 'magnetic' | 'safeZones' | 'eyedropper' | 'contextMenu' | 'shortcutsOpen' | 'historyOpen' | 'clipboard' | 'attrClipboard' | 'missing'>>) => void
+  set: (patch: Partial<Pick<State, 'snapping' | 'rippleDelete' | 'leftTab' | 'exportOpen' | 'inspectorTab' | 'tool' | 'magnetic' | 'safeZones' | 'eyedropper' | 'contextMenu' | 'shortcutsOpen' | 'capturingKeys' | 'historyOpen' | 'clipboard' | 'attrClipboard' | 'missing'>>) => void
   setJob: (j: JobInfo) => void
   notify: (text: string, kind?: 'info' | 'error') => void
 }
@@ -131,6 +133,7 @@ export const useStore = create<State>((set, get) => ({
   eyedropper: null,
   contextMenu: null,
   shortcutsOpen: false,
+  capturingKeys: false,
   historyOpen: false,
   clipboard: [],
   attrClipboard: null,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CaptionPreset, CaptionSettings } from '@shared/model'
 import { type TimelineWord, removeRanges, timelineWords, wordCutRanges } from '@shared/timeline'
 import { useStore } from '../store'
-import { transcribeProject } from '../ai/transcribe'
+import { transcribeProject, translateProject } from '../ai/transcribe'
 import { WHISPER_MODEL } from '../ai/models'
 import { previewEngine } from './Preview'
 import { Slider } from './Inspector'
@@ -33,6 +33,8 @@ export function CaptionsPanel() {
   const mediaClips = project.clips.filter((c) => c.kind === 'media')
   const needs = project.assets.filter((a) => mediaClips.some((c) => c.assetId === a.id) && a.hasAudio && a.kind !== 'image' && !a.transcript)
   const hasTranscript = project.assets.some((a) => a.transcript)
+  const hasTranslation = project.assets.some((a) => a.translation)
+  const needsTranslation = hasTranslation && project.assets.some((a) => mediaClips.some((c) => c.assetId === a.id) && a.hasAudio && a.kind !== 'image' && !a.translation)
 
   const set = (patch: Partial<CaptionSettings>, key?: string): void =>
     useStore.getState().commit((p) => ({ ...p, captions: { ...p.captions, ...patch } }), key ? { coalesce: `cap:${key}` } : undefined)
@@ -44,6 +46,17 @@ export function CaptionsPanel() {
       if (!useStore.getState().project.captions.enabled) set({ enabled: true })
     } catch (e) {
       if ((e as Error).message !== 'Cancelled') useStore.getState().notify(`Transcription failed: ${(e as Error).message}`, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const translate = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      await translateProject(language || undefined)
+    } catch (e) {
+      if ((e as Error).message !== 'Cancelled') useStore.getState().notify(`Translation failed: ${(e as Error).message}`, 'error')
     } finally {
       setBusy(false)
     }
@@ -146,6 +159,22 @@ export function CaptionsPanel() {
         <Slider label="Position" value={captions.position} min={0.1} max={0.92} onChange={(v) => set({ position: v }, 'pos')} format={(v) => `${Math.round(v * 100)}%`} />
         <Slider label="Words" value={captions.wordsPerLine} min={1} max={8} step={1} onChange={(v) => set({ wordsPerLine: v }, 'wpl')} format={(v) => `${v}`} />
         <label className="check"><input type="checkbox" checked={captions.hideFillers} onChange={(e) => set({ hideFillers: e.target.checked })} /> Hide filler words in captions</label>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <label className="check"><input type="checkbox" checked={!!captions.emphasis} onChange={(e) => set({ emphasis: e.target.checked })} /> Colour key words</label>
+          {captions.emphasis && <input type="color" value={captions.emphasisColor ?? '#4ade80'} onChange={(e) => set({ emphasisColor: e.target.value }, 'emph')} title="Key word colour" />}
+        </div>
+        {hasTranscript && (
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            {hasTranslation ? (
+              <label className="check"><input type="checkbox" checked={!!captions.useTranslation} onChange={(e) => set({ useTranslation: e.target.checked })} /> Show English translation</label>
+            ) : (
+              <span className="small dim">Speech isn’t in English?</span>
+            )}
+            {(!hasTranslation || needsTranslation) && (
+              <button className="btn small" disabled={busy} onClick={translate}>{busy ? <span className="spinner" /> : <Icon name="globe" size={12} />} Translate to English</button>
+            )}
+          </div>
+        )}
       </div>
 
       {words.length > 0 && (

@@ -355,18 +355,53 @@ export function buildRenderPlan(p: Project, enc: EncoderOptions, opts: RenderOpt
       // Colour, keying and masks (keyed alpha is measured on the ungraded picture).
       const grade = needsGrade(c) ? gradeFilters(c.filters, c.grade, escPath) : []
       const mask = opts.masks[c.id]
+      const matte = l.kind === 'media' && c.background && asset?.matte && asset.kind === 'video' ? asset.matte : undefined
       let label = `[${idx}:v]`
-      if (c.chroma || mask) {
+      if (c.chroma || mask || matte) {
         const pre = `[p${n}]`
         fg.push(`${label}${chain.join(',')}${pre}`)
         chain.length = 0
         const alphaParts: string[] = []
+        let personAlpha: string | null = null
+        if (matte) {
+          // The matte video follows the clip's own timing (speed, freeze) and size.
+          const mi = input++
+          if (c.freeze) args.push('-ss', f3(Math.max(0, Math.min(c.in, asset!.duration - 0.1))), '-t', '0.5', '-i', matte.path)
+          else args.push('-ss', f3(Math.max(0, sourceTime(c, cs))), '-t', f3((ce - cs) * c.speed + 0.05), '-i', matte.path)
+          const mchain = c.freeze
+            ? ['trim=end_frame=1', 'loop=loop=-1:size=1:start=0', `setpts=N/${fps}/TB`, `trim=duration=${f3(ce - cs)}`]
+            : [`setpts=(PTS-STARTPTS)/${c.speed}`, `fps=${fps}`, `tpad=stop_mode=clone:stop_duration=${f3(ce - cs)}`, `trim=duration=${f3(ce - cs)}`]
+          mchain.push(`scale=${g.SW}:${g.SH}:flags=bicubic`, 'format=gray')
+          if (c.flipH) mchain.push('hflip')
+          if (c.flipV) mchain.push('vflip')
+          fg.push(`[${mi}:v]${mchain.join(',')}[mt${n}]`)
+          personAlpha = `[mt${n}]`
+        }
         if (c.chroma) {
           fg.push(`${pre}split=2[pk${n}][pc${n}]`)
           fg.push(`[pk${n}]format=yuv444p,chromakey=color=${c.chroma.color.replace('#', '0x')}:similarity=${f3(c.chroma.similarity)}:blend=${f3(c.chroma.blend)},format=yuva444p,alphaextract,format=gray[ka${n}]`)
           alphaParts.push(`[ka${n}]`)
           label = `[pc${n}]`
         } else label = pre
+        if (matte && personAlpha) {
+          const bg = c.background!
+          if (bg.mode === 'remove') alphaParts.push(personAlpha)
+          else {
+            // Person (matte as alpha) over a softened copy of the same picture.
+            fg.push(`${label}split=2[pf${n}][pb${n}]`)
+            const soft =
+              bg.mode === 'blur'
+                ? `gblur=sigma=${f2(Math.max(1, ((bg.amount * W) / 1080) * (g.SW / Math.max(1, g.static.rect.w))))}`
+                : bg.mode === 'dim'
+                  ? `eq=brightness=${f3(-0.35 * bg.amount)}:saturation=${f3(1 - 0.6 * bg.amount)}`
+                  : `drawbox=x=0:y=0:w=iw:h=ih:c=${bg.color.replace('#', '0x')}:t=fill`
+            fg.push(`[pb${n}]${soft},format=rgba[pbb${n}]`)
+            fg.push(`[pf${n}]format=rgba[pfr${n}]`)
+            fg.push(`[pfr${n}]${personAlpha}alphamerge[pfa${n}]`)
+            fg.push(`[pbb${n}][pfa${n}]overlay=0:0:format=auto[pc2${n}]`)
+            label = `[pc2${n}]`
+          }
+        }
         if (mask) {
           const mi = input++
           args.push('-loop', '1', '-framerate', String(fps), '-t', f3(ce - cs), '-i', mask)
@@ -376,12 +411,14 @@ export function buildRenderPlan(p: Project, enc: EncoderOptions, opts: RenderOpt
         const colour = `[cg${n}]`
         fg.push(`${label}${grade.length ? grade.join(',') : 'null'},format=rgb24${colour}`)
         let alpha = alphaParts[0]
-        if (alphaParts.length === 2) {
-          fg.push(`${alphaParts[0]}${alphaParts[1]}blend=all_mode=multiply,format=gray[am${n}]`)
-          alpha = `[am${n}]`
+        for (let ai = 1; ai < alphaParts.length; ai++) {
+          fg.push(`${alpha}${alphaParts[ai]}blend=all_mode=multiply,format=gray[am${n}_${ai}]`)
+          alpha = `[am${n}_${ai}]`
         }
-        fg.push(`${colour}${alpha}alphamerge[km${n}]`)
-        label = `[km${n}]`
+        if (alpha) {
+          fg.push(`${colour}${alpha}alphamerge[km${n}]`)
+          label = `[km${n}]`
+        } else label = colour
       } else chain.push(...grade)
 
       chain.push('format=rgba')

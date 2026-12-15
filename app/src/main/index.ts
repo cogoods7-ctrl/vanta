@@ -13,6 +13,7 @@ import { handleMediaProtocol, importMedia, prepareAsset, mediaSchemePrivileges, 
 import { APP_SCHEME, appSchemePrivileges, handleAppProtocol } from './appProtocol'
 import { handleModelProtocol, hfDownloaded, modelSchemePrivileges } from './models'
 import { setupAutoUpdate } from './updater'
+import { beginMatte, endMatte, rawFrames, writeMatte } from './matte'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 protocol.registerSchemesAsPrivileged([appSchemePrivileges(), mediaSchemePrivileges(), modelSchemePrivileges()])
@@ -350,6 +351,14 @@ function registerIpc(): void {
   // Audio window for speech recognition: 16 kHz mono float32, [start, start+duration) in source time.
   ipcMain.handle('media:pcm', (_e, file: string, start: number, duration: number) => pcm16k(file, undefined, start, duration))
   ipcMain.handle('media:frames', (_e, asset: Asset, times: number[], width: number) => grabFrames(asset.proxyPath ?? asset.path, times, width))
+  ipcMain.handle('media:raw', (_e, asset: Asset, start: number, duration: number, fps: number, width: number, height: number) =>
+    rawFrames(asset.proxyPath && asset.proxyStatus === 'ready' ? asset.proxyPath : asset.path, start, duration, fps, width, height)
+  )
+  ipcMain.handle('matte:begin', (_e, assetId: string, width: number, height: number, fps: number) =>
+    /^[\w-]+$/.test(assetId) ? beginMatte(path.join(cacheRoot(), assetId), width, height, fps) : Promise.reject(new Error('Bad asset id'))
+  )
+  ipcMain.handle('matte:write', (_e, id: string, frames: Uint8Array) => writeMatte(id, frames))
+  ipcMain.handle('matte:end', (_e, id: string, cancel: boolean) => endMatte(id, cancel))
 
   // Small per-asset JSON caches (scene embeddings) that are too big to keep in the project file.
   const cacheFile = (assetId: string, name: string): string | null =>

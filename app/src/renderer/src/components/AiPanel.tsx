@@ -13,8 +13,9 @@ import { formatTime } from '../actions'
 import { previewEngine } from './Preview'
 import { Slider } from './Inspector'
 import { Icon } from './Icon'
+import { AutoEditCards, BrollCard, CreateTab } from './AiCreate'
 
-type Tab = 'chat' | 'tools' | 'search'
+type Tab = 'chat' | 'tools' | 'create' | 'search'
 const S = useStore.getState
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -37,15 +38,16 @@ export function AiPanel() {
       <div className="panel-head">
         <h3>AI</h3>
         <div className="seg">
-          {(['chat', 'tools', 'search'] as Tab[]).map((t) => (
+          {(['chat', 'tools', 'create', 'search'] as Tab[]).map((t) => (
             <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-              {t === 'chat' ? 'Chat' : t === 'tools' ? 'Tools' : 'Search'}
+              {t === 'chat' ? 'Chat' : t === 'tools' ? 'Edit' : t === 'create' ? 'Create' : 'Search'}
             </button>
           ))}
         </div>
       </div>
       {tab === 'chat' && <Chat />}
       {tab === 'tools' && <Tools />}
+      {tab === 'create' && <CreateTab />}
       {tab === 'search' && <SceneSearch />}
     </div>
   )
@@ -262,6 +264,7 @@ function Tools() {
           {spin('reframe', 'sparkle')} Reframe clips
         </button>
       </div>
+      <AutoEditCards disabled={!hasClips || !!busy} />
     </div>
   )
 }
@@ -326,6 +329,7 @@ function SceneSearch() {
         </div>
         {!hasVideo && <p className="small">Import a video first.</p>}
       </div>
+      <BrollCard />
       {hits.map((h, i) => (
         <div key={`${h.assetId}-${h.t}-${i}`} className="hit" onClick={() => (h.timeline !== undefined ? seek(h.timeline) : insert(h))}>
           {h.thumb ? <img src={h.thumb} alt="" /> : <div className="thumb-ph" />}
