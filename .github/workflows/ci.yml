@@ -21,6 +21,30 @@ jobs:
       - name: Build app
         working-directory: app
         run: npm run build
+  mac-media:
+    # The bundled ffmpeg differs by platform: run the export tests with the Intel Mac binary.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: ffmpeg version and filters
+        run: |
+          FF=$(node -p "require('ffmpeg-static')")
+          "$FF" -hide_banner -version | head -3
+          missing=0
+          for f in arnndn afftdn loudnorm sidechaincompress chromakey colorbalance colortemperature curves exposure huesaturation lut3d lutrgb vignette unsharp gblur blend alphamerge reverse areverse deshake palettegen paletteuse sendcmd asendcmd rotate overlay xfade tpad; do
+            "$FF" -hide_banner -filters 2>/dev/null | awk '{print $2}' | grep -qx "$f" || { echo "::error::ffmpeg is missing the $f filter"; missing=1; }
+          done
+          "$FF" -hide_banner -filters 2>/dev/null | awk '{print $2}' | grep -q '^vidstab' && echo "vidstab: yes" || echo "vidstab: no (deshake fallback)"
+          "$FF" -hide_banner -encoders 2>/dev/null | grep -E 'videotoolbox|prores_ks|libx265' || true
+          exit $missing
+      - run: npx vitest run test/render.test.ts
+        working-directory: app
   website:
     runs-on: ubuntu-latest
     timeout-minutes: 10

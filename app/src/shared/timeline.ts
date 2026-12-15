@@ -1,4 +1,5 @@
 // Pure timeline editing operations. Every function returns a new Project and never mutates input.
+import { shiftKeys } from './anim'
 import { type Clip, type Project, type Word, clipDuration, clipEnd, findAsset, uid } from './model'
 
 export type Range = [number, number]
@@ -33,18 +34,26 @@ export function invertRanges(ranges: Range[], total: number): Range[] {
 export const timelineToSource = (c: Clip, t: number): number => c.in + (t - c.start) * c.speed
 export const sourceToTimeline = (c: Clip, s: number): number => c.start + (s - c.in) / c.speed
 
-function sliceClip(c: Clip, t0: number, t1: number): Clip {
+export function sliceClip(c: Clip, t0: number, t1: number): Clip {
+  const first = Math.abs(t0 - c.start) < EPS
+  const last = Math.abs(t1 - clipEnd(c)) < EPS
+  const generated = c.kind !== 'media'
   return {
     ...c,
     id: uid('clip'),
     start: t0,
-    in: timelineToSource(c, t0),
-    out: timelineToSource(c, t1),
+    // Text, shapes and adjustment clips have no source: their "in" stays at 0.
+    in: generated ? 0 : c.freeze ? c.in : timelineToSource(c, t0),
+    out: generated ? t1 - t0 : c.freeze ? c.in + (t1 - t0) : timelineToSource(c, t1),
     transform: { ...c.transform },
     filters: { ...c.filters },
     text: c.text ? { content: c.text.content, style: { ...c.text.style } } : undefined,
-    fadeIn: Math.abs(t0 - c.start) < EPS ? c.fadeIn : 0,
-    fadeOut: Math.abs(t1 - clipEnd(c)) < EPS ? c.fadeOut : 0
+    keyframes: shiftKeys(c, t0 - c.start),
+    fadeIn: first ? c.fadeIn : 0,
+    fadeOut: last ? c.fadeOut : 0,
+    transition: first ? c.transition : undefined,
+    animIn: first ? c.animIn : undefined,
+    animOut: last ? c.animOut : undefined
   }
 }
 
@@ -149,7 +158,7 @@ export function timelineWords(p: Project): TimelineWord[] {
   const hidden = new Set(p.tracks.filter((t) => t.hidden || t.muted).map((t) => t.id))
   const out: TimelineWord[] = []
   for (const c of p.clips) {
-    if (c.kind !== 'media' || c.muted || hidden.has(c.trackId)) continue
+    if (c.kind !== 'media' || c.muted || c.freeze || hidden.has(c.trackId)) continue
     const a = findAsset(p, c.assetId)
     if (!a?.transcript) continue
     a.transcript.words.forEach((w, index) => {
@@ -222,7 +231,7 @@ export function silenceRanges(p: Project, silences: Map<string, [number, number]
   const out: Range[] = []
   for (const c of p.clips) {
     const list = c.assetId ? silences.get(c.assetId) : undefined
-    if (!list || c.kind !== 'media' || c.muted || skip.has(c.trackId)) continue
+    if (!list || c.kind !== 'media' || c.muted || c.freeze || skip.has(c.trackId)) continue
     for (const [s0, s1] of list) {
       const a = Math.max(s0, c.in)
       const b = Math.min(s1, c.out)

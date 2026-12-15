@@ -65,6 +65,11 @@ export interface Asset {
   transcript?: Transcript
   faceTrack?: FaceTrack
   scenes?: SceneFrame[]
+  /** Beat times in source seconds (music). */
+  beats?: number[]
+  bpm?: number
+  /** Generated from another asset (reversed / stabilised copy). */
+  derivedFrom?: { assetId: string; kind: 'reverse' | 'stabilize'; in: number; out: number }
 }
 
 export interface Transform {
@@ -94,12 +99,177 @@ export interface TextStyle {
   background: string | null
   bold: boolean
   align: 'left' | 'center' | 'right'
+  italic?: boolean
+  /** Soft drop shadow. */
+  shadow?: boolean
+  /** Extra letter spacing in px at 1080 width. */
+  letterSpacing?: number
+  /** Multiple of font size. */
+  lineHeight?: number
+}
+
+// ---------- Animation ----------
+
+export type Easing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold'
+export type AnimProp = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'volume'
+export const ANIM_PROPS: AnimProp[] = ['x', 'y', 'scale', 'rotation', 'opacity', 'volume']
+
+export interface Keyframe {
+  /** Seconds from the clip's timeline start. */
+  t: number
+  v: number
+  /** Easing from this keyframe to the next. */
+  ease?: Easing
+}
+
+export const TRANSITIONS = [
+  'crossfade', 'dip-black', 'dip-white',
+  'slide-left', 'slide-right', 'slide-up', 'slide-down',
+  'push-left', 'push-right', 'push-up', 'push-down',
+  'zoom-in', 'zoom-out',
+  'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down',
+  'blur', 'whip-left', 'whip-right'
+] as const
+export type TransitionType = (typeof TRANSITIONS)[number]
+
+export interface Transition {
+  type: TransitionType
+  /** Seconds. The transition runs from this clip's start; the previous clip on the track plays on underneath. */
+  duration: number
+}
+
+export const TEXT_ANIMS = ['none', 'fade', 'pop', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'typewriter', 'bounce', 'blur', 'drop'] as const
+export type TextAnimType = (typeof TEXT_ANIMS)[number]
+export interface ClipAnim {
+  type: TextAnimType
+  duration: number
+}
+
+export interface Crop {
+  /** Fractions of the source frame removed from each side. */
+  l: number
+  t: number
+  r: number
+  b: number
+}
+
+export const BLEND_MODES = ['normal', 'screen', 'multiply', 'overlay', 'lighten', 'darken', 'add', 'difference', 'soft-light', 'hard-light'] as const
+export type BlendMode = (typeof BLEND_MODES)[number]
+
+export interface Mask {
+  shape: 'rect' | 'ellipse'
+  /** Centre and size, fractions of the source frame. */
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Corner radius for rect, fraction of the smaller side. */
+  radius: number
+  /** Soft edge, fraction of the smaller side. */
+  feather: number
+  invert: boolean
+}
+
+export interface ChromaKey {
+  color: string
+  /** 0.01..0.5 */
+  similarity: number
+  /** 0..0.5 */
+  blend: number
+}
+
+// ---------- Colour ----------
+
+export type Rgb = { r: number; g: number; b: number }
+export type CurvePoint = [number, number]
+export const HSL_RANGES = ['red', 'yellow', 'green', 'cyan', 'blue', 'magenta'] as const
+export type HslRange = (typeof HSL_RANGES)[number]
+
+export interface ColorGrade {
+  /** Stops, -2..2 */
+  exposure: number
+  /** -1 (cool) .. 1 (warm) */
+  temperature: number
+  /** -1 (green) .. 1 (magenta) */
+  tint: number
+  /** -1..1 */
+  highlights: number
+  shadows: number
+  /** Colour wheels: RGB offsets -1..1 for shadows / midtones / highlights. */
+  lift: Rgb
+  gamma: Rgb
+  gain: Rgb
+  curves: { master: CurvePoint[]; r: CurvePoint[]; g: CurvePoint[]; b: CurvePoint[] }
+  hsl: Partial<Record<HslRange, { h: number; s: number; l: number }>>
+  /** 0..1 */
+  vignette: number
+  /** 0..1 */
+  sharpen: number
+  lut?: { path: string; name: string; intensity: number }
+  /** Per-channel gain/offset from automatic colour matching. */
+  match?: { r: [number, number]; g: [number, number]; b: [number, number] }
+}
+
+export const IDENTITY_CURVE: CurvePoint[] = [[0, 0], [1, 1]]
+
+export function defaultGrade(): ColorGrade {
+  const zero = (): Rgb => ({ r: 0, g: 0, b: 0 })
+  return {
+    exposure: 0,
+    temperature: 0,
+    tint: 0,
+    highlights: 0,
+    shadows: 0,
+    lift: zero(),
+    gamma: zero(),
+    gain: zero(),
+    curves: { master: [...IDENTITY_CURVE], r: [...IDENTITY_CURVE], g: [...IDENTITY_CURVE], b: [...IDENTITY_CURVE] },
+    hsl: {},
+    vignette: 0,
+    sharpen: 0
+  }
+}
+
+// ---------- Audio ----------
+
+export interface AudioFx {
+  /** Speech noise removal (RNNoise). */
+  denoise: boolean
+  /** Voice enhance: high-pass, presence boost, gentle compression. */
+  enhance: boolean
+  /** dB, -12..12 */
+  eqLow: number
+  eqMid: number
+  eqHigh: number
+  compressor: boolean
+}
+
+export const DEFAULT_AUDIO_FX: AudioFx = { denoise: false, enhance: false, eqLow: 0, eqMid: 0, eqHigh: 0, compressor: false }
+
+export interface ShapeSpec {
+  type: 'rect' | 'ellipse' | 'line'
+  /** Size in project pixels at 1080 width. */
+  width: number
+  height: number
+  fill: string | null
+  stroke: string | null
+  strokeWidth: number
+  /** Corner radius in px (rect). */
+  radius: number
+}
+
+export interface Marker {
+  id: string
+  t: number
+  label: string
+  color: string
 }
 
 export interface Clip {
   id: string
   trackId: string
-  kind: 'media' | 'text'
+  /** 'adjustment' clips apply their colour/blur to everything below them on the timeline. */
+  kind: 'media' | 'text' | 'shape' | 'adjustment'
   assetId?: string
   /** Timeline start. */
   start: number
@@ -118,6 +288,33 @@ export interface Clip {
   /** Auto-reframe: follow the asset's face track horizontally. */
   reframe?: boolean
   label?: string
+
+  /** 0..1, multiplied with keyframes/fades. Default 1. */
+  opacity?: number
+  keyframes?: Partial<Record<AnimProp, Keyframe[]>>
+  /** Transition from the previous clip on the same track into this one. */
+  transition?: Transition
+  animIn?: ClipAnim
+  animOut?: ClipAnim
+  crop?: Crop
+  flipH?: boolean
+  flipV?: boolean
+  blend?: BlendMode
+  mask?: Mask
+  chroma?: ChromaKey
+  grade?: ColorGrade
+  /** Gaussian blur radius in px at 1080 width. */
+  blur?: number
+  audioFx?: AudioFx
+  /** Show the frame at `in` for the whole clip. */
+  freeze?: boolean
+  shape?: ShapeSpec
+  /** Clips that select and move together. */
+  groupId?: string
+  /** Video and its detached audio. */
+  linkId?: string
+  /** Pin an overlay to a tracked subject (asset face track of the clip below). */
+  follow?: { clipId: string; dx: number; dy: number }
 }
 
 export interface Track {
@@ -163,7 +360,20 @@ export interface Project {
   tracks: Track[]
   clips: Clip[]
   captions: CaptionSettings
+  markers?: Marker[]
+  audio?: ProjectAudio
 }
+
+export interface ProjectAudio {
+  /** Integrated loudness target in LUFS for export, or null to leave levels alone. */
+  loudness: number | null
+  /** Lower music tracks while someone is speaking. */
+  duck: boolean
+  /** How much to duck, 0..1. */
+  duckAmount: number
+}
+
+export const DEFAULT_PROJECT_AUDIO: ProjectAudio = { loudness: -14, duck: false, duckAmount: 0.6 }
 
 export const ASPECT_PRESETS = {
   '9:16': { width: 1080, height: 1920, label: 'Reels / TikTok 9:16' },
@@ -228,9 +438,46 @@ export function createProject(name = 'Untitled reel', aspect: AspectKey = '9:16'
       { id: 'audio-1', kind: 'audio', name: 'Music', muted: false, hidden: false, locked: false }
     ],
     clips: [],
-    captions: { ...DEFAULT_CAPTIONS }
+    captions: { ...DEFAULT_CAPTIONS },
+    markers: [],
+    audio: { ...DEFAULT_PROJECT_AUDIO }
   }
 }
+
+/** Fill in fields added after a project was saved (older Vanta versions). */
+export function migrateProject(p: Project): Project {
+  return {
+    ...p,
+    markers: p.markers ?? [],
+    audio: { ...DEFAULT_PROJECT_AUDIO, ...(p.audio ?? {}) },
+    captions: { ...DEFAULT_CAPTIONS, ...p.captions }
+  }
+}
+
+export function newShapeClip(shape: ShapeSpec, trackId: string, start: number, duration = 3): Clip {
+  return {
+    ...newTextClip('', trackId, start, duration),
+    kind: 'shape',
+    text: undefined,
+    shape,
+    transform: { x: 0, y: 0, scale: 1, rotation: 0 },
+    label: shape.type === 'ellipse' ? 'Circle' : shape.type === 'line' ? 'Line' : 'Rectangle'
+  }
+}
+
+export function newAdjustmentClip(trackId: string, start: number, duration = 5): Clip {
+  return {
+    ...newTextClip('', trackId, start, duration),
+    kind: 'adjustment',
+    text: undefined,
+    transform: { x: 0, y: 0, scale: 1, rotation: 0 },
+    grade: defaultGrade(),
+    label: 'Adjustment'
+  }
+}
+
+/** Clips drawn as pictures (generated in the editor, then composited like images). */
+export const isGenerated = (c: Clip): boolean => c.kind === 'text' || c.kind === 'shape'
 
 export function newMediaClip(asset: Asset, trackId: string, start: number): Clip {
   return {
@@ -293,7 +540,8 @@ export function clipRect(
   /** Horizontal subject centre 0..1 for auto-reframe. */
   focusX = 0.5
 ): { x: number; y: number; w: number; h: number } {
-  const s = clip.fit === 'fill' ? Math.max(canvasW / srcW, canvasH / srcH) : Math.min(canvasW / srcW, canvasH / srcH)
+  // Text and shapes are drawn at their own pixel size (srcW/srcH already include the 1080-width scale).
+  const s = isGenerated(clip) ? 1 : clip.fit === 'fill' ? Math.max(canvasW / srcW, canvasH / srcH) : Math.min(canvasW / srcW, canvasH / srcH)
   const w = srcW * s * clip.transform.scale
   const h = srcH * s * clip.transform.scale
   let x = (canvasW - w) / 2 + clip.transform.x * canvasW

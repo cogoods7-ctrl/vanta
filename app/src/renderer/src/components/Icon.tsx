@@ -30,11 +30,43 @@ const P: Record<string, string> = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   send: 'M4 12l16-8-6 16-2-7z',
   frame: 'M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3M9 9h6v6H9z',
-  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3'
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
+  diamond: 'M12 4l8 8-8 8-8-8z',
+  transition: 'M3 5h8v14H3zM13 5h8v14h-8zM9 12h6M13 9l2 3-2 3',
+  effects: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
+  shapes: 'M4 4h7v7H4zM17.5 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM7.5 14L11 20H4zM14 14h7v7h-7z',
+  wave: 'M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0',
+  marker: 'M6 3h12v12l-6 5-6-5z',
+  group: 'M3 3h7v7H3zM14 14h7v7h-7zM10 6.5h4v11h-4',
+  link: 'M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1-1',
+  freeze: 'M12 2v20M4.9 7l14.2 10M4.9 17L19.1 7M9 4l3 2 3-2M9 20l3-2 3 2',
+  reverse: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
+  speed: 'M12 14l4-6M4 18a9 9 0 1 1 16 0',
+  crop: 'M6 2v16h16M2 6h16v16',
+  flip: 'M12 3v18M8 7L3 12l5 5zM16 7l5 5-5 5z',
+  palette: 'M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-.5-1.5-.5-2.5S14 15 15.5 15H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9zM7.5 11.5h0M10 7.5h0M15 7.5h0',
+  rec: 'M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z',
+  fullscreen: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  safe: 'M3 4h18v16H3zM7 8h10v8H7z',
+  history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2',
+  share: 'M12 15V3M7 8l5-5 5 5M5 12v8h14v-8',
+  droplet: 'M12 3s7 7 7 12a7 7 0 0 1-14 0c0-5 7-12 7-12z',
+  chevronDown: 'M6 9l6 6 6-6',
+  chevronUp: 'M6 15l6-6 6 6',
+  more: 'M5 12h0M12 12h0M19 12h0',
+  copy: 'M8 8h12v12H8zM4 16V4h12',
+  keyboard: 'M3 6h18v12H3zM7 10h0M11 10h0M15 10h0M7 14h10',
+  sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
+  'tool-select': 'M5 3l14 8-6 2-2 6z',
+  'tool-ripple': 'M8 4v16M4 8l4-4 4 4M16 8h4v8h-4M12 12h4',
+  'tool-roll': 'M12 4v16M8 8l-4 4 4 4M16 8l4 4-4 4',
+  'tool-slip': 'M3 7h18v10H3zM9 12h6M9 12l2-2M9 12l2 2M15 12l-2-2M15 12l-2 2',
+  'tool-slide': 'M8 7h8v10H8zM3 12h3M18 12h3M3 12l2-2M3 12l2 2M21 12l-2-2M21 12l-2 2',
+  'tool-razor': 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.1 7.9L20 18M8.1 16.1L20 6'
 }
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
-  const filled = name === 'play' || name === 'pause'
+  const filled = name === 'play' || name === 'pause' || name === 'rec'
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={P[name] ?? ''} />

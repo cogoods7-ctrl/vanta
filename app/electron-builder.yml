@@ -16,7 +16,7 @@ asarUnpack:
 extraResources:
   - from: resources
     to: resources
-    filter: ["fonts/**"]
+    filter: ["fonts/**", "rnnoise/*.rnnn"]
 mac:
   category: public.app-category.video
   target:
@@ -28,6 +28,8 @@ mac:
   identity: null
   hardenedRuntime: false
   icon: build/icon.png
+  extendInfo:
+    NSMicrophoneUsageDescription: Vanta records voiceovers from your microphone.
   # Stable names so the website can always link to releases/latest/download/<name>.
   artifactName: "Vanta-mac-${arch}.${ext}"
 dmg:

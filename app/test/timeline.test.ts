@@ -83,3 +83,12 @@ describe('silence removal', () => {
     expect(silenceRanges(p, new Map([['a1', [[1, 3]]]]), { minDuration: 0.3, padding: 0 })).toEqual([])
   })
 })
+
+import { toSrt, toVtt } from '../src/shared/captions'
+describe('subtitle files', () => {
+  it('writes SRT and VTT cues', () => {
+    const cues = [{ start: 0.5, end: 1.25, text: 'Hello there' }, { start: 61, end: 3725.5, text: 'Later' }]
+    expect(toSrt(cues)).toBe('1\n00:00:00,500 --> 00:00:01,250\nHello there\n\n2\n00:01:01,000 --> 01:02:05,500\nLater\n')
+    expect(toVtt(cues).startsWith('WEBVTT\n\n00:00:00.500 --> 00:00:01.250\nHello there\n')).toBe(true)
+  })
+})

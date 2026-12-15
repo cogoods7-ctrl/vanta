@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { Asset } from '@shared/model'
-import type { EncoderOptions, RenderPlan } from '@shared/render'
+import { type EncoderOptions, type RenderPlan, FORMAT_INFO, escPath, finalArgs } from '@shared/render'
 
 const req = createRequire(import.meta.url)
 
@@ -46,7 +46,7 @@ export function run(bin: string, args: string[], opts: RunOptions = {}): Promise
       opts.signal?.removeEventListener('abort', abort)
       if (opts.signal?.aborted) reject(new Error('Cancelled'))
       else if (code === 0) resolve({ stdout: Buffer.concat(out), stderr: err })
-      else reject(new Error(`${path.basename(bin)} exited with ${code}: ${err.split('\n').slice(-12).join('\n')}`))
+      else reject(new Error(`${path.basename(bin)} exited with ${code}: ${(process.env.VANTA_FULL_ERRORS ? err : err.split("\n").slice(-12).join("\n"))}`))
     })
   })
 }
@@ -229,27 +229,106 @@ export interface RenderProgress {
   progress: number
 }
 
-export async function executeRenderPlan(
-  plan: RenderPlan,
-  workDir: string,
-  opts: { onProgress?: (p: RenderProgress) => void; signal?: AbortSignal } = {}
-): Promise<void> {
-  await fs.mkdir(workDir, { recursive: true })
-  await fs.writeFile(plan.assPath, plan.assContent)
+/** Measure integrated loudness of the joined audio (first pass of two-pass loudnorm). */
+async function measureLoudness(workDir: string, target: number, signal?: AbortSignal): Promise<string | null> {
+  const { stderr } = await run(
+    ffmpegPath,
+    ['-hide_banner', '-nostdin', '-f', 'concat', '-safe', '0', '-i', `${workDir}/audio.txt`, '-af', `loudnorm=I=${target}:TP=-1:LRA=11:print_format=json`, '-f', 'null', '-'],
+    { signal }
+  )
+  const m = /\{[^{}]*"input_i"[^{}]*\}/s.exec(stderr)
+  if (!m) return null
+  const j = JSON.parse(m[0]) as Record<string, string>
+  if (!Number.isFinite(Number(j.input_i)) || Number(j.input_i) < -70) return null // silence
+  return `loudnorm=I=${target}:TP=-1:LRA=11:measured_I=${j.input_i}:measured_TP=${j.input_tp}:measured_LRA=${j.input_lra}:measured_thresh=${j.input_thresh}:offset=${j.target_offset}:linear=true,aresample=48000`
+}
+
+export async function executeRenderPlan(plan: RenderPlan, opts: { onProgress?: (p: RenderProgress) => void; signal?: AbortSignal } = {}): Promise<void> {
+  await fs.mkdir(plan.workDir, { recursive: true })
+  for (const f of plan.files) await fs.writeFile(f.path, f.content)
   let done = 0
+  const total = Math.max(0.001, plan.chunks.reduce((s, c) => s + (c.t1 - c.t0), 0))
   for (const c of plan.chunks) {
-    await fs.writeFile(c.filterPath, c.filterScript)
     await run(ffmpegPath, c.args, {
       signal: opts.signal,
-      onProgress: (s) => opts.onProgress?.({ phase: 'render', progress: Math.min(1, (done + s) / plan.duration) })
+      onProgress: (s) => opts.onProgress?.({ phase: 'render', progress: Math.min(0.97, ((done + s) / total) * 0.97) })
     })
     done += c.t1 - c.t0
   }
-  await fs.writeFile(`${workDir}/video.txt`, plan.concatVideoList)
-  await fs.writeFile(`${workDir}/audio.txt`, plan.concatAudioList)
-  opts.onProgress?.({ phase: 'finalize', progress: 0.99 })
-  await run(ffmpegPath, plan.finalArgs, { signal: opts.signal })
+  opts.onProgress?.({ phase: 'finalize', progress: 0.97 })
+  const af = plan.loudness !== null && FORMAT_INFO[plan.format].audio ? await measureLoudness(plan.workDir, plan.loudness, opts.signal) : null
+  for (const args of finalArgs(plan, af)) await run(ffmpegPath, args, { signal: opts.signal })
   opts.onProgress?.({ phase: 'finalize', progress: 1 })
+}
+
+/** A reversed copy of [inPt, outPt] of a video, built from short reversed pieces (bounded memory). */
+export async function reverseMedia(asset: Asset, inPt: number, outPt: number, out: string, workDir: string, opts: RunOptions = {}): Promise<void> {
+  await fs.mkdir(workDir, { recursive: true })
+  const piece = 2
+  const pieces: string[] = []
+  const total = outPt - inPt
+  const enc = await pickVideoEncoder()
+  const venc = enc === 'h264_videotoolbox' ? ['-c:v', enc, '-b:v', '12M', '-allow_sw', '1'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18']
+  for (let t = inPt, i = 0; t < outPt - 0.01; t += piece, i++) {
+    if (opts.signal?.aborted) throw new Error('Cancelled')
+    const d = Math.min(piece, outPt - t)
+    const file = `${workDir}/r${String(i).padStart(4, '0')}.mp4`
+    const args = ['-hide_banner', '-y', '-nostdin', '-ss', t.toFixed(3), '-t', d.toFixed(3), '-i', asset.path, '-vf', "scale='min(1920,iw)':-2,reverse,format=yuv420p", ...venc]
+    if (asset.hasAudio) args.push('-af', 'areverse', '-c:a', 'aac', '-b:a', '192k')
+    else args.push('-an')
+    args.push(file)
+    await run(ffmpegPath, args, { signal: opts.signal })
+    pieces.unshift(file)
+    opts.onProgress?.(Math.min(total, t - inPt + d))
+  }
+  const list = `${workDir}/list.txt`
+  await fs.writeFile(list, pieces.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n') + '\n')
+  await run(ffmpegPath, ['-hide_banner', '-y', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', out], { signal: opts.signal })
+  await fs.rm(workDir, { recursive: true, force: true })
+}
+
+let filterCache: string[] | null = null
+export async function availableFilters(): Promise<string[]> {
+  if (filterCache) return filterCache
+  const { stdout } = await run(ffmpegPath, ['-hide_banner', '-filters'])
+  filterCache = stdout
+    .toString()
+    .split('\n')
+    .map((l) => /^\s*\S{3}\s+(\S+)/.exec(l)?.[1])
+    .filter((x): x is string => !!x)
+  return filterCache
+}
+
+/** Stabilised copy of [inPt, outPt]: two-pass vid.stab when this ffmpeg has it, deshake otherwise. */
+export async function stabilizeMedia(asset: Asset, inPt: number, outPt: number, out: string, workDir: string, opts: RunOptions = {}): Promise<void> {
+  await fs.mkdir(workDir, { recursive: true })
+  const filters = await availableFilters()
+  const enc = await pickVideoEncoder()
+  const venc = enc === 'h264_videotoolbox' ? ['-c:v', enc, '-b:v', '14M', '-allow_sw', '1'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18']
+  const range = ['-ss', inPt.toFixed(3), '-t', (outPt - inPt).toFixed(3)]
+  const audio = asset.hasAudio ? ['-c:a', 'aac', '-b:a', '192k'] : ['-an']
+  if (filters.includes('vidstabdetect') && filters.includes('vidstabtransform')) {
+    const trf = `${workDir}/transforms.trf`
+    const half = { ...opts, onProgress: (s: number) => opts.onProgress?.(s / 2) }
+    await run(ffmpegPath, ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-nostats', ...range, '-i', asset.path, '-vf', `vidstabdetect=shakiness=6:accuracy=12:result='${escPath(trf)}'`, '-f', 'null', '-'], half)
+    await run(
+      ffmpegPath,
+      ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-nostats', ...range, '-i', asset.path, '-vf', `vidstabtransform=input='${escPath(trf)}':smoothing=20:zoom=4,unsharp=5:5:0.6:3:3:0.4,format=yuv420p`, ...venc, ...audio, '-movflags', '+faststart', out],
+      { ...opts, onProgress: (s: number) => opts.onProgress?.((outPt - inPt) / 2 + s / 2) }
+    )
+  } else {
+    await run(
+      ffmpegPath,
+      ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-nostats', ...range, '-i', asset.path, '-vf', 'deshake=rx=32:ry=32,crop=iw*0.95:ih*0.95,scale=iw/0.95:-2,format=yuv420p', ...venc, ...audio, '-movflags', '+faststart', out],
+      opts
+    )
+  }
+  await fs.rm(workDir, { recursive: true, force: true })
+}
+
+/** Render a short preview of a clip's audio with its effects, for listening before export. */
+export async function previewAudioFx(file: string, start: number, duration: number, filters: string[], out: string, signal?: AbortSignal): Promise<void> {
+  await run(ffmpegPath, ['-hide_banner', '-y', '-nostdin', '-ss', start.toFixed(3), '-t', duration.toFixed(3), '-i', file, '-vn', '-af', filters.length ? filters.join(',') : 'anull', '-c:a', 'aac', '-b:a', '160k', out], { signal })
 }
 
 export type { EncoderOptions }

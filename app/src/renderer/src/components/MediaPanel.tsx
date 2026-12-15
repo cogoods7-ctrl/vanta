@@ -1,8 +1,7 @@
 import { useStore } from '../store'
-import { addAssetToTimeline, addText, formatTime, importDialog } from '../actions'
+import { addAssetToTimeline, formatTime, importDialog } from '../actions'
 import { Icon } from './Icon'
 import type { Asset } from '@shared/model'
-import { DEFAULT_TEXT_STYLE } from '@shared/model'
 
 function AssetCard({ a }: { a: Asset }) {
   const thumb = a.thumbs ? window.vanta.mediaUrl(a.thumbs.path) : null
@@ -50,40 +49,6 @@ export function MediaPanel() {
       ) : (
         <div className="asset-grid">{assets.map((a) => <AssetCard key={a.id} a={a} />)}</div>
       )}
-    </div>
-  )
-}
-
-const TEXT_PRESETS = [
-  { label: 'Title', content: 'YOUR TITLE', patch: { size: 110, bold: true } },
-  { label: 'Subtitle', content: 'Subtitle text', patch: { size: 64, bold: false } },
-  { label: 'Label', content: 'LABEL', patch: { size: 56, bold: true, background: '#ffd400', color: '#000000' } },
-  { label: 'Hook', content: 'Wait for it…', patch: { size: 88, bold: true, color: '#ffd400' } }
-]
-
-export function TextPanel() {
-  return (
-    <div className="panel">
-      <div className="panel-head">
-        <h3>Text</h3>
-      </div>
-      <div className="text-presets">
-        {TEXT_PRESETS.map((t) => (
-          <button
-            key={t.label}
-            className="text-preset"
-            onClick={() => {
-              addText(t.content)
-              const st = useStore.getState()
-              const id = st.selection[0]
-              st.updateClip(id, (c) => ({ text: { content: t.content, style: { ...DEFAULT_TEXT_STYLE, ...c.text!.style, ...t.patch } } }))
-            }}
-          >
-            <span style={{ fontWeight: t.patch.bold ? 800 : 500, color: t.patch.color ?? '#fff', background: t.patch.background ?? 'transparent', padding: '0 6px' }}>{t.label}</span>
-          </button>
-        ))}
-      </div>
-      <p className="dim small">Text is added at the playhead. Select it on the timeline to edit content, font and position in the inspector.</p>
     </div>
   )
 }

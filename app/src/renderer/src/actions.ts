@@ -1,7 +1,8 @@
 // High-level editor actions shared by menus, toolbar buttons, shortcuts and the AI assistant.
-import { type Asset, type Clip, type Project, clipEnd, createProject, newMediaClip, newTextClip, projectDuration } from '@shared/model'
+import { type Asset, type Clip, type Project, clipEnd, createProject, newMediaClip, projectDuration } from '@shared/model'
 import { deleteClips, splitAt } from '@shared/timeline'
 import { useStore } from './store'
+import { addTextClip } from './editing'
 
 const S = useStore.getState
 
@@ -45,12 +46,7 @@ export function addAssetToTimeline(p: Project, a: Asset, trackId?: string, start
 }
 
 export function addText(content = 'Your text'): void {
-  const p = S().project
-  const track = p.tracks.find((t) => t.kind === 'text')
-  if (!track) return
-  const c = newTextClip(content, track.id, S().playhead, 3)
-  S().commit((q) => ({ ...q, clips: [...q.clips, c] }))
-  S().select([c.id])
+  addTextClip(content)
 }
 
 export function splitAtPlayhead(): void {
@@ -78,7 +74,7 @@ export function duplicateSelection(): void {
 }
 
 export function newProject(): void {
-  if (S().dirty && !confirm('Discard unsaved changes?')) return
+  if (S().dirty && S().project.clips.length && !confirm('Discard unsaved changes?')) return
   S().load(createProject(), null)
 }
 
@@ -91,12 +87,42 @@ export async function saveProject(saveAs = false): Promise<void> {
   }
 }
 
-export async function openProject(): Promise<void> {
-  if (S().dirty && !confirm('Discard unsaved changes?')) return
-  const r = await window.vanta.openProject()
+export async function openProject(path?: string): Promise<void> {
+  if (S().dirty && S().project.clips.length && !confirm('Discard unsaved changes?')) return
+  const r = await window.vanta.openProject(path)
   if (!r) return
-  S().load(r.project, r.path)
-  for (const a of r.project.assets) window.vanta.prepareAsset(a)
+  loadProject(r.project, r.path)
+}
+
+/** Load a project, then look for media that moved or was deleted. */
+export function loadProject(p: Project, path: string | null, dirty = false): void {
+  S().load(p, path)
+  if (dirty) useStore.setState({ dirty: true })
+  void checkMissing()
+}
+
+export async function checkMissing(): Promise<void> {
+  const assets = S().project.assets
+  if (!assets.length) return
+  const ok = await window.vanta.exists(assets.map((a) => a.path))
+  const missing = assets.filter((_, i) => !ok[i]).map((a) => a.id)
+  S().set({ missing })
+  for (const a of assets) if (!missing.includes(a.id)) window.vanta.prepareAsset(a)
+}
+
+/** Ask for the new location of missing files and point the project at them. */
+export async function relinkMissing(): Promise<void> {
+  const { project, missing } = S()
+  const list = project.assets.filter((a) => missing.includes(a.id)).map((a) => ({ id: a.id, name: a.path.split(/[\\/]/).pop() ?? a.name }))
+  if (!list.length) return
+  const found = await window.vanta.relink(list)
+  const ids = Object.keys(found)
+  if (!ids.length) return
+  S().commit((p) => ({ ...p, assets: p.assets.map((a) => (found[a.id] ? { ...a, path: found[a.id], proxyPath: undefined, proxyStatus: 'none', thumbs: undefined } : a)) }), { label: 'Relink media' })
+  const left = missing.filter((id) => !found[id])
+  S().set({ missing: left })
+  for (const a of S().project.assets) if (found[a.id]) window.vanta.prepareAsset(a)
+  S().notify(left.length ? `Relinked ${ids.length}. ${left.length} still missing.` : `Relinked ${ids.length} file${ids.length === 1 ? '' : 's'}.`)
 }
 
 export function formatTime(t: number, fps = 30): string {

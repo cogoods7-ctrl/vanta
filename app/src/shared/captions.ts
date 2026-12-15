@@ -1,7 +1,6 @@
 // Caption layout shared by the live preview (canvas) and the export (ASS subtitles via libass),
 // so what you see while editing is what gets burned into the video.
-import type { CaptionSettings, Clip, Project, TextStyle } from './model'
-import { clipEnd } from './model'
+import type { CaptionSettings, Project } from './model'
 import { type TimelineWord, timelineWords } from './timeline'
 
 export interface CaptionWord {
@@ -10,6 +9,8 @@ export interface CaptionWord {
   active: boolean
   /** Already spoken in this group. */
   spoken: boolean
+  /** Emphasis colour for this word (keyword highlighting). */
+  color?: string
 }
 
 export interface CaptionFrame {
@@ -92,29 +93,6 @@ export const FONT_FAMILIES: Record<string, string> = {
   Poppins: 'Poppins'
 }
 
-function textClipEvent(c: Clip, p: Project): string {
-  const st: TextStyle = c.text!.style
-  const { width: W, height: H } = p.settings
-  const k = W / 1080
-  const x = Math.round(W / 2 + c.transform.x * W)
-  const y = Math.round(H / 2 + c.transform.y * H)
-  const an = st.align === 'left' ? 4 : st.align === 'right' ? 6 : 5
-  const tags = [
-    `\\an${an}`,
-    `\\pos(${x},${y})`,
-    `\\fn${FONT_FAMILIES[st.font] ?? st.font}`,
-    `\\fs${Math.round(st.size * k * c.transform.scale)}`,
-    `\\b${st.bold ? 1 : 0}`,
-    `\\1c${assColor(st.color)}`,
-    `\\3c${assColor(st.background ?? st.stroke)}`,
-    `\\bord${st.background ? Math.round(14 * k) : Math.round(st.strokeWidth * k)}`,
-    c.transform.rotation ? `\\frz${-c.transform.rotation}` : '',
-    c.fadeIn || c.fadeOut ? `\\fad(${Math.round(c.fadeIn * 1000)},${Math.round(c.fadeOut * 1000)})` : ''
-  ].join('')
-  const style = st.background ? 'Box' : 'Default'
-  return `Dialogue: 1,${assTime(c.start)},${assTime(clipEnd(c))},${style},,0,0,0,,{${tags}}${escapeAss(c.text!.content)}`
-}
-
 function captionEvent(f: CaptionFrame, p: Project): string {
   const s = p.captions
   const { width: W, height: H } = p.settings
@@ -135,7 +113,6 @@ export function buildAss(p: Project): string {
   const { width: W, height: H } = p.settings
   const k = W / 1080
   const s = p.captions
-  const textClips = p.clips.filter((c) => c.kind === 'text' && c.text && !p.tracks.find((t) => t.id === c.trackId)?.hidden)
   const frames = projectCaptionFrames(p)
   const bold = s.preset === 'minimal' ? 0 : -1
   const lines = [
@@ -156,8 +133,35 @@ export function buildAss(p: Project): string {
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-    ...frames.map((f) => captionEvent(f, p)),
-    ...textClips.map((c) => textClipEvent(c, p))
+    ...frames.map((f) => captionEvent(f, p))
   ]
   return lines.join('\n') + '\n'
+}
+
+// ---------- Subtitle files ----------
+
+/** Caption phrases (one cue per on-screen group), independent of the burned-in style. */
+export function subtitleCues(p: Project, range?: [number, number]): { start: number; end: number; text: string }[] {
+  const frames = captionFrames(timelineWords(p), { ...p.captions, preset: 'clean', uppercase: false })
+  const [a, b] = range ?? [0, Infinity]
+  return frames
+    .filter((f) => f.end > a && f.start < b)
+    .map((f) => ({ start: Math.max(0, f.start - a), end: Math.min(b, f.end) - a, text: f.words.map((w) => w.text).join(' ') }))
+}
+
+function stamp(t: number, sep: ',' | '.'): string {
+  const ms = Math.max(0, Math.round(t * 1000))
+  const h = Math.floor(ms / 3600000)
+  const m = Math.floor(ms / 60000) % 60
+  const s = Math.floor(ms / 1000) % 60
+  const pad = (n: number, w = 2): string => String(n).padStart(w, '0')
+  return `${pad(h)}:${pad(m)}:${pad(s)}${sep}${pad(ms % 1000, 3)}`
+}
+
+export function toSrt(cues: { start: number; end: number; text: string }[]): string {
+  return cues.map((c, i) => `${i + 1}\n${stamp(c.start, ',')} --> ${stamp(c.end, ',')}\n${c.text}\n`).join('\n')
+}
+
+export function toVtt(cues: { start: number; end: number; text: string }[]): string {
+  return 'WEBVTT\n\n' + cues.map((c) => `${stamp(c.start, '.')} --> ${stamp(c.end, '.')}\n${c.text}\n`).join('\n')
 }
