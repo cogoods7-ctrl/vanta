@@ -567,12 +567,24 @@ function tabsFor(clip: Clip, assetKind?: string): InspectorTab[] {
   return ['video', 'animate', 'color', 'effects', 'audio']
 }
 
+/** Kind of the last clip shown, kept across selections. */
+const lastKindStore: { current: string | null } = { current: null }
+
 function ClipInspector({ clip }: { clip: Clip }) {
+  const lastKind = lastKindStore
   const project = useStore((s) => s.project)
   const tab = useStore((s) => s.inspectorTab)
   const asset = findAsset(project, clip.assetId)
   const tabs = tabsFor(clip, asset?.kind)
   const active = tabs.includes(tab) ? tab : tabs[0]
+  // Selecting a different kind of clip opens its main tab (Text for text, Video for video...).
+  const kindKey = clip.kind === 'media' ? asset?.kind ?? 'media' : clip.kind
+  useEffect(() => {
+    if (lastKind.current !== kindKey) {
+      lastKind.current = kindKey
+      S().set({ inspectorTab: tabs[0] })
+    }
+  }, [kindKey])
   const upd: Upd = (patch, key) => S().updateClip(clip.id, patch, key)
   const kindLabel = clip.kind === 'media' ? asset?.kind ?? 'clip' : clip.kind
   const name = clip.kind === 'media' ? asset?.name : clip.kind === 'text' ? clip.text?.content : clip.kind === 'adjustment' ? 'Adjustment layer' : clip.label ?? 'Shape'

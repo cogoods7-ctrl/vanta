@@ -6,9 +6,9 @@ const TAGS = [
   { label: 'CAPTIONS', sub: 'WORD-SYNCED', lat: 38, lon: -20 },
   { label: 'PAUSES', sub: '−7.2 S', lat: 12, lon: 35 },
   { label: 'REFRAME', sub: '16:9 → 9:16', lat: -18, lon: -5 },
-  { label: 'HIGHLIGHT', sub: '00:42 → 01:12', lat: 52, lon: 70 },
-  { label: 'FILLERS', sub: '×12 REMOVED', lat: -40, lon: 45 },
-  { label: 'SCENE', sub: '“SUNSET”', lat: 25, lon: 120 },
+  { label: 'KEYFRAMES', sub: 'EASE IN-OUT', lat: 52, lon: 70 },
+  { label: 'COLOUR', sub: 'TEAL & ORANGE', lat: -40, lon: 45 },
+  { label: 'LOUDNESS', sub: '−14 LUFS', lat: 25, lon: 120 },
   { label: 'CHAT', sub: '“MAKE IT PUNCHY”', lat: -8, lon: 160 }
 ]
 
@@ -137,12 +137,21 @@ export function Globe() {
           ctx.fill()
         }
       })
-      if (!reduce) raf = requestAnimationFrame(draw)
+      if (!reduce && visible) raf = requestAnimationFrame(draw)
     }
+    // Only animate while the globe is on screen.
+    let visible = true
+    const io = new IntersectionObserver(([e]) => {
+      const was = visible
+      visible = e.isIntersecting
+      if (visible && !was && !reduce) raf = requestAnimationFrame(draw)
+    })
+    io.observe(c)
     raf = requestAnimationFrame(draw)
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      io.disconnect()
     }
   }, [])
 
@@ -155,8 +164,6 @@ export function Globe() {
           <em>{t.sub}</em>
         </div>
       ))}
-      <div className="bracket b1" />
-      <div className="bracket b2" />
     </div>
   )
 }
