@@ -10,6 +10,7 @@ import { hasKeys, prevClip, transitionIn } from '@shared/anim'
 import { type InspectorTab, useStore, selectedClips } from '../store'
 import { autoReframe } from '../ai/reframe'
 import { ensureMatte } from '../ai/matte'
+import { followFace, stopFollowing, unnestClip } from '../nesting'
 import {
   SPEED_RAMPS, applyLook, deleteLook, deleteStyle, deriveClip, detachAudio, freezeFrame, matchColor, savedLooks, savedStyles, saveLook,
   saveStyle, setTransition, speedRamp, transitionAllCuts, unlink, clearKeys
@@ -35,6 +36,45 @@ const PIP: { id: string; label: string; x: number; y: number }[] = [
   { id: 'bl', label: '↙', x: -0.3, y: 0.33 },
   { id: 'br', label: '↘', x: 0.3, y: 0.33 }
 ]
+
+/** Overlays (text, stickers, picture-in-picture) can ride along with a face in the video below. */
+function FollowSection({ clip }: { clip: Clip }) {
+  const [busy, setBusy] = useState(false)
+  const project = useStore((s) => s.project)
+  const main = [...project.tracks].reverse().find((t) => t.kind === 'video')
+  if (clip.trackId === main?.id || clip.kind === 'adjustment') return null
+  const target = clip.follow ? project.clips.find((c) => c.id === clip.follow!.clipId) : undefined
+  return (
+    <Section title="Follow">
+      {clip.follow ? (
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <span className="small">Following the face in {target?.label ?? 'the clip below'}</span>
+          <button className="btn small ghost" onClick={() => stopFollowing(clip.id)}>Stop</button>
+        </div>
+      ) : (
+        <>
+          <button
+            className="btn small"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await followFace(clip.id)
+              } catch (e) {
+                S().notify(`Tracking failed: ${(e as Error).message}`, 'error')
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? <span className="spinner" /> : <Icon name="person" />} Follow the face below
+          </button>
+          <p className="small dim">Keeps this where it is relative to the face, as the person moves.</p>
+        </>
+      )}
+    </Section>
+  )
+}
 
 function TransformSection({ clip, upd }: { clip: Clip; upd: Upd }) {
   const media = clip.kind === 'media'
@@ -185,6 +225,13 @@ function VideoTab({ clip, upd }: { clip: Clip; upd: Upd }) {
       {clip.kind === 'shape' && clip.shape && <ShapeSection clip={clip} upd={upd} />}
       <TransformSection clip={clip} upd={upd} />
       {clip.kind === 'media' && <ReframeSection clip={clip} upd={upd} />}
+      <FollowSection clip={clip} />
+      {clip.nested && (
+        <Section title="Nested clip">
+          <p className="small dim">{clip.nested.clips.length} clips rendered into one. Un-nest to edit them again.</p>
+          <button className="btn small" onClick={() => unnestClip(clip.id)}>Un-nest</button>
+        </Section>
+      )}
       {clip.kind === 'media' && <CropSection clip={clip} upd={upd} />}
       <TransitionSection clip={clip} />
       <TimingSection clip={clip} upd={upd} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMMANDS, comboOf, prettyCombo, reserved } from '../src/renderer/src/keymap'
+import { COMMANDS, comboOf, prettyCombo, reserved } from '@shared/keymap'
 
 const ev = (key: string, code: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }> = {}) =>
   ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods })

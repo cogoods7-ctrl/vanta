@@ -7,6 +7,7 @@ import {
   addMarker, addTrack, copy, deriveClip, detachAudio, expandSelection, freezeFrame, group, moveTrack, paste, pasteAttributes,
   removeMarker, removeTrack, renameTrack, setTransition, speedRamp, SPEED_RAMPS, ungroup, unlink, updateMarker
 } from '../editing'
+import { nestSelection, unnestClip } from '../nesting'
 import { type MenuItem, type Tool, useStore } from '../store'
 import { Icon } from './Icon'
 
@@ -240,6 +241,9 @@ export function Timeline() {
     if (prevClip(p, c)) items.push({ label: c.transition ? 'Remove transition' : 'Add crossfade', sep: true, action: () => setTransition(c.id, c.transition ? null : 'crossfade', 0.5) })
     items.push(
       { label: c.groupId ? 'Ungroup' : 'Group', shortcut: c.groupId ? '⇧⌘G' : '⌘G', sep: true, action: c.groupId ? ungroup : group, disabled: !c.groupId && st.selection.length < 2 },
+      c.nested
+        ? { label: 'Un-nest', action: () => unnestClip(c.id) }
+        : { label: 'Nest into one clip', action: () => void nestSelection().catch((e: Error) => useStore.getState().notify(`Nest failed: ${e.message}`, 'error')), disabled: st.selection.length < 2 },
       { label: 'Delete', shortcut: '⌫', sep: true, danger: true, action: () => deleteSelection(false) },
       { label: 'Ripple delete', shortcut: '⇧⌫', danger: true, action: () => deleteSelection(true) }
     )

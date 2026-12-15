@@ -357,6 +357,11 @@ function registerIpc(): void {
   ipcMain.handle('matte:begin', (_e, assetId: string, width: number, height: number, fps: number) =>
     /^[\w-]+$/.test(assetId) ? beginMatte(path.join(cacheRoot(), assetId), width, height, fps) : Promise.reject(new Error('Bad asset id'))
   )
+  ipcMain.handle('nest:path', async () => {
+    const dir = path.join(cacheRoot(), 'nests')
+    await fs.mkdir(dir, { recursive: true })
+    return path.join(dir, `nest-${Date.now().toString(36)}.mp4`)
+  })
   ipcMain.handle('matte:write', (_e, id: string, frames: Uint8Array) => writeMatte(id, frames))
   ipcMain.handle('matte:end', (_e, id: string, cancel: boolean) => endMatte(id, cancel))
 

@@ -70,17 +70,19 @@ export const MENU_SHORTCUTS: [string, string][] = [
 ]
 
 const STORE_KEY = 'vanta.keymap.v1'
+// Browser globals, typed loosely so this file also compiles for the Node tests.
+const g = globalThis as unknown as { localStorage?: { getItem(k: string): string | null; setItem(k: string, v: string): void }; navigator?: { platform?: string } }
 
 export function loadCustom(): Partial<Record<CommandId, string[]>> {
   try {
-    return JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}')
+    return JSON.parse(g.localStorage?.getItem(STORE_KEY) ?? '{}')
   } catch {
     return {}
   }
 }
 
 export function saveCustom(map: Partial<Record<CommandId, string[]>>): void {
-  localStorage.setItem(STORE_KEY, JSON.stringify(map))
+  g.localStorage?.setItem(STORE_KEY, JSON.stringify(map))
   cache = null
 }
 
@@ -103,7 +105,16 @@ function lookup(): Map<string, CommandId> {
 const NAMED: Record<string, string> = { ' ': 'space', esc: 'escape', del: 'delete' }
 
 /** Normalised combo for a key event, e.g. "mod+shift+g". */
-export function comboOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): string {
+export interface KeyLike {
+  key: string
+  code: string
+  metaKey: boolean
+  ctrlKey: boolean
+  altKey: boolean
+  shiftKey: boolean
+}
+
+export function comboOf(e: KeyLike): string {
   let key = e.code === 'Space' ? 'space' : e.key.toLowerCase()
   // Alt changes the character on macOS (⌥K → ˚): use the physical key.
   if (e.altKey && /^Key[A-Z]$/.test(e.code)) key = e.code.slice(3).toLowerCase()
@@ -119,11 +130,11 @@ export function comboOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctr
   return parts.join('+')
 }
 
-export function commandFor(e: KeyboardEvent): CommandId | undefined {
+export function commandFor(e: Parameters<typeof comboOf>[0]): CommandId | undefined {
   return lookup().get(comboOf(e))
 }
 
-const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+const isMac = /Mac/.test(g.navigator?.platform ?? '')
 
 /** "mod+shift+g" → "⇧⌘G". */
 export function prettyCombo(combo: string): string {

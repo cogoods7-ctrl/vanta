@@ -3,7 +3,7 @@ import { Globe } from '@/components/Globe'
 const REPO = 'https://github.com/cogoods7-ctrl/vanta'
 const DMG = `${REPO}/releases/latest/download/Vanta-mac-x64.dmg`
 const RELEASES = `${REPO}/releases`
-const VERSION = '0.2'
+const VERSION = '0.4'
 
 const EDITOR = [
   {
@@ -34,12 +34,15 @@ const EDITOR = [
 ]
 
 const AI = [
-  { t: 'Word-synced captions', d: 'Whisper transcribes on your Mac. Four styles, with the spoken word highlighted. Export SRT or VTT too.' },
+  { t: 'Word-synced captions', d: 'Whisper transcribes on your Mac — and translates to English. Key words coloured. Export SRT or VTT too.' },
   { t: 'Edit by transcript', d: 'Select words and press delete — the video follows. Fix a mis-heard word with a double-click.' },
   { t: 'Pauses & fillers', d: 'Cut dead air and every “um” and “uh” in one click, leaving natural breathing room.' },
   { t: 'Auto-reframe', d: 'Turns wide footage into vertical video that follows the speaker’s face with smooth pans.' },
-  { t: 'Chat editing', d: '“Cut the first three seconds and add karaoke captions.” Common requests apply instantly.' },
-  { t: 'Highlights & search', d: 'Find the best 15, 30 or 60 seconds, or type “close-up of hands” to jump to the shot.' }
+  { t: 'Chat editing', d: '“Cut the first three seconds and add karaoke captions.” It also suggests hooks, titles and hashtags.' },
+  { t: 'Highlights & search', d: 'Find the best 15, 30 or 60 seconds, or type “close-up of hands” to jump to the shot.' },
+  { t: 'Long video → Reels', d: 'Turn a podcast or vlog into several vertical, captioned Reels that follow the speaker, exported in one go.' },
+  { t: 'Background blur & removal', d: 'Finds the person in every frame, then blurs, dims, recolours or removes what’s behind them.' },
+  { t: 'Zooms, emoji & beat sync', d: 'Punch-in zooms on key lines, emoji on matching words, and cuts that land on the music’s beat.' }
 ]
 
 const FAQ = [
@@ -113,7 +116,7 @@ export default function Home() {
           <div className="container hero-inner">
             <a className="badge" href={RELEASES}>
               <span className="badge-dot" />
-              <span>New in {VERSION}: keyframes, transitions & colour grading</span>
+              <span>New in {VERSION}: Reels from long videos, background blur & beat sync</span>
               <Arrow />
             </a>
             <h1>

@@ -1,7 +1,7 @@
 {
   "name": "vanta",
   "productName": "Vanta",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Vanta \u2014 local AI video editor for Reels and TikTok",
   "main": "out/main/index.js",
   "author": "Vanta",

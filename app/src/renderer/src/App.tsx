@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { type LeftTab, useStore } from './store'
-import { type CommandId, commandFor } from './keymap'
+import { type CommandId, commandFor } from '@shared/keymap'
 import { deleteSelection, duplicateSelection, importDialog, importPaths, newProject, openProject, saveProject, splitAtPlayhead } from './actions'
 import { addMarker, addTextClip, copy, group, jumpCut, jumpMarker, keyTransform, paste, pasteAttributes, trimToPlayhead, ungroup } from './editing'
 import { Timeline } from './components/Timeline'

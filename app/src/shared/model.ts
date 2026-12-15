@@ -328,6 +328,8 @@ export interface Clip {
   linkId?: string
   /** Replace or soften what's behind the person (needs the asset's matte). */
   background?: BackgroundFx
+  /** A nested (combined) clip: the original clips it was rendered from, for un-nesting. */
+  nested?: { clips: Clip[]; start: number }
   /** Pin an overlay to a tracked subject (asset face track of the clip below). */
   follow?: { clipId: string; dx: number; dy: number }
 }

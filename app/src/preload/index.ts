@@ -49,6 +49,7 @@ const api: VantaApi = {
   rawFrames: (asset, start, duration, fps, width, height) => ipcRenderer.invoke('media:raw', asset, start, duration, fps, width, height),
   matteBegin: (assetId, width, height, fps) => ipcRenderer.invoke('matte:begin', assetId, width, height, fps),
   matteWrite: (id, frames) => ipcRenderer.invoke('matte:write', id, frames),
+  nestPath: () => ipcRenderer.invoke('nest:path'),
   matteEnd: (id, cancel) => ipcRenderer.invoke('matte:end', id, !!cancel),
 }
 

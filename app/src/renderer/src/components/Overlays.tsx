@@ -5,7 +5,7 @@ import type { RecentProject } from '@shared/ipc'
 import { useStore } from '../store'
 import { importDialog, loadProject, openProject, relinkMissing } from '../actions'
 import { Icon } from './Icon'
-import { COMMANDS, type CommandId, MENU_SHORTCUTS, bindingsFor, comboOf, loadCustom, prettyCombo, reserved, saveCustom } from '../keymap'
+import { COMMANDS, type CommandId, MENU_SHORTCUTS, bindingsFor, comboOf, loadCustom, prettyCombo, reserved, saveCustom } from '@shared/keymap'
 
 const S = useStore.getState
 

@@ -1,6 +1,6 @@
 // Transcription: feeds audio to Whisper in windows (so an hour-long video never sits in memory as one
 // buffer), cut at quiet moments so words aren't split, and stitches word timestamps back together.
-import type { Asset, Transcript, Word } from '@shared/model'
+import type { Asset, Project, Transcript, Word } from '@shared/model'
 import { markFillers } from '@shared/timeline'
 import { callWorker } from './client'
 import { WHISPER_MODEL } from './models'
@@ -100,10 +100,26 @@ export async function transcribeAsset(asset: Asset, language?: string, translate
   })
 }
 
+/**
+ * Assets that may contain speech: anything on a video track, and voiceovers on audio tracks.
+ * Music is skipped — Whisper invents words ("Thanks for watching!") over songs.
+ */
+export function spokenAssets(p: Project): Set<string | undefined> {
+  const audioTracks = new Set(p.tracks.filter((t) => t.kind === 'audio').map((t) => t.id))
+  const out = new Set<string | undefined>()
+  for (const c of p.clips) {
+    if (c.kind !== 'media') continue
+    const a = p.assets.find((x) => x.id === c.assetId)
+    if (!a) continue
+    if (!audioTracks.has(c.trackId) || /^voiceover/i.test(a.name)) out.add(a.id)
+  }
+  return out
+}
+
 /** Transcribe every asset used on the timeline that has audio and no transcript yet. */
 export async function transcribeProject(language?: string): Promise<void> {
   const st = useStore.getState
-  const used = new Set(st().project.clips.map((c) => c.assetId))
+  const used = spokenAssets(st().project)
   const todo = st().project.assets.filter((a) => used.has(a.id) && a.hasAudio && a.kind !== 'image' && !a.transcript)
   if (!todo.length) {
     st().notify('Everything on the timeline is already transcribed')
@@ -122,7 +138,7 @@ export async function transcribeProject(language?: string): Promise<void> {
 /** English translation of every asset on the timeline (Whisper's translate task), for captions. */
 export async function translateProject(language?: string): Promise<void> {
   const st = useStore.getState
-  const used = new Set(st().project.clips.map((c) => c.assetId))
+  const used = spokenAssets(st().project)
   const todo = st().project.assets.filter((a) => used.has(a.id) && a.hasAudio && a.kind !== 'image' && !a.translation)
   for (const a of todo) {
     const translation = await transcribeAsset(a, language, true)
