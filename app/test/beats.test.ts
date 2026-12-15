@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectBeatsPcm } from '../src/renderer/src/ai/beats'
+import { detectBeatsPcm } from '@shared/beats'
 
 /** Kick-like clicks at a fixed tempo over quiet noise, 16 kHz. */
 function clicks(bpm: number, seconds: number, offset = 0.2): Float32Array {
